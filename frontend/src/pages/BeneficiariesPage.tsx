@@ -1,0 +1,327 @@
+import {
+  ArrowUpRight,
+  CheckCircle2,
+  ChevronRight,
+  Clock,
+  EyeOff,
+  Mail,
+  Trash2,
+} from 'lucide-react';
+import { useState, type FormEvent } from 'react';
+import { Link } from 'react-router-dom';
+import { AppShell } from '../components/AppShell';
+import { BeneficiaryDialog } from '../components/BeneficiaryDialog';
+import { StatusPill } from '../components/StatusPill';
+import { useVault } from '../context/VaultContext';
+
+const RELATIONSHIPS = [
+  'Mother',
+  'Father',
+  'Spouse / Partner',
+  'Sibling',
+  'Child',
+  'Trusted friend',
+];
+
+export function BeneficiariesPage() {
+  const {
+    assets,
+    beneficiary,
+    invitationResent,
+    saveBeneficiary,
+    removeBeneficiary,
+    resendInvitation,
+  } = useVault();
+
+  const [dialogOpen, setDialogOpen] = useState(false);
+
+  // Empty-state inline form fields
+  const [fullName, setFullName] = useState('');
+  const [relationship, setRelationship] = useState('Mother');
+  const [email, setEmail] = useState('');
+  const [note, setNote] = useState('');
+  const [acknowledged, setAcknowledged] = useState(false);
+
+  const sharedAssets = assets.filter((a) => a.sharedWithMeera);
+  const privateCount = assets.length - sharedAssets.length;
+
+  const handleInlineSubmit = (e: FormEvent) => {
+    e.preventDefault();
+    if (!fullName.trim() || !email.trim() || !acknowledged) return;
+    saveBeneficiary({
+      name: fullName,
+      relationship,
+      email,
+      personalNote: note,
+    });
+    setFullName('');
+    setEmail('');
+    setNote('');
+    setAcknowledged(false);
+  };
+
+  if (!beneficiary) {
+    const inlineFirstName = fullName.trim().split(/\s+/)[0] || 'your beneficiary';
+    const canSendInline =
+      fullName.trim().length > 0 && email.trim().length > 0 && acknowledged;
+
+    return (
+      <AppShell title="Beneficiaries">
+        <div className="max-w-[1080px] mx-auto flex flex-col gap-card">
+          <section className="pb-md border-b border-border">
+            <span className="font-caption text-caption uppercase text-ink-secondary">
+              Trusted contact · 0 of 1
+            </span>
+            <p className="font-body text-body text-ink-secondary mt-1.5 max-w-xl text-pretty">
+              Designate one trusted person who can receive your shared assets if you stop checking in.
+            </p>
+          </section>
+
+          <section className="max-w-[640px] bg-surface border border-border rounded-card p-6 sm:p-card shadow-card flex flex-col gap-lg">
+            <div>
+              <h2 className="font-title text-section-title text-ink">Invite your beneficiary</h2>
+              <p className="font-body text-body text-ink-secondary mt-1">
+                They will receive an email invitation and cannot view anything while you are active.
+              </p>
+            </div>
+
+            <form onSubmit={handleInlineSubmit} className="flex flex-col gap-md">
+              <div className="flex flex-col gap-sm">
+                <label htmlFor="ben-name-inline" className="font-label text-label text-ink">
+                  Full name
+                </label>
+                <input
+                  id="ben-name-inline"
+                  type="text"
+                  required
+                  value={fullName}
+                  onChange={(e) => setFullName(e.target.value)}
+                  placeholder="e.g. Meera Mehta"
+                  className="w-full min-h-[44px] px-3.5 py-2.5 rounded-control bg-surface border border-border font-body text-body text-ink placeholder:text-ink-tertiary focus:outline-none focus:border-sage focus:ring-2 focus:ring-sage/30"
+                />
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-md">
+                <div className="flex flex-col gap-sm">
+                  <label htmlFor="ben-rel-inline" className="font-label text-label text-ink">
+                    Relationship
+                  </label>
+                  <select
+                    id="ben-rel-inline"
+                    value={relationship}
+                    onChange={(e) => setRelationship(e.target.value)}
+                    className="w-full min-h-[44px] px-3.5 py-2.5 rounded-control bg-surface border border-border font-body text-body text-ink focus:outline-none focus:border-sage focus:ring-2 focus:ring-sage/30"
+                  >
+                    {RELATIONSHIPS.map((rel) => (
+                      <option key={rel} value={rel}>
+                        {rel}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div className="flex flex-col gap-sm">
+                  <label htmlFor="ben-email-inline" className="font-label text-label text-ink">
+                    Email
+                  </label>
+                  <input
+                    id="ben-email-inline"
+                    type="email"
+                    required
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    placeholder="name@example.com"
+                    className="w-full min-h-[44px] px-3.5 py-2.5 rounded-control bg-surface border border-border font-body text-body text-ink placeholder:text-ink-tertiary focus:outline-none focus:border-sage focus:ring-2 focus:ring-sage/30"
+                  />
+                </div>
+              </div>
+
+              <div className="flex flex-col gap-sm">
+                <label htmlFor="ben-note-inline" className="font-label text-label text-ink">
+                  Personal note (optional)
+                </label>
+                <textarea
+                  id="ben-note-inline"
+                  rows={3}
+                  value={note}
+                  onChange={(e) => setNote(e.target.value)}
+                  placeholder="Add a brief note to include in the invitation email."
+                  className="w-full px-3.5 py-2.5 rounded-control bg-surface border border-border font-body text-body text-ink placeholder:text-ink-tertiary focus:outline-none focus:border-sage focus:ring-2 focus:ring-sage/30 resize-none"
+                />
+              </div>
+
+              <label className="flex items-start gap-3 pt-2 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={acknowledged}
+                  onChange={(e) => setAcknowledged(e.target.checked)}
+                  className="mt-1 h-4 w-4 rounded border-border text-sage-deep focus:ring-sage"
+                />
+                <span className="font-body text-body text-ink-secondary">
+                  I understand {inlineFirstName} can only access shared assets after a recovery
+                </span>
+              </label>
+
+              <div className="pt-4 border-t border-border flex items-center justify-end">
+                <button
+                  type="submit"
+                  disabled={!canSendInline}
+                  className="min-h-[44px] px-5 py-2.5 rounded-control bg-ink text-surface font-label text-label hover:bg-ink/90 transition-colors duration-state-change ease-state-change focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage focus-visible:ring-offset-2 focus-visible:ring-offset-surface disabled:bg-sunken disabled:text-ink-secondary disabled:border disabled:border-border disabled:cursor-not-allowed"
+                >
+                  Send invitation
+                </button>
+              </div>
+            </form>
+          </section>
+        </div>
+      </AppShell>
+    );
+  }
+
+  const firstName = beneficiary.name.split(' ')[0];
+
+  return (
+    <AppShell title="Beneficiaries">
+      <div className="max-w-[1080px] mx-auto flex flex-col gap-card">
+        {/* Contact Summary Bar (no duplicate page title) */}
+        <section className="pb-md border-b border-border flex flex-col gap-1">
+          <span className="font-caption text-caption uppercase text-ink-secondary">
+            Trusted contact · 1 of 1
+          </span>
+          <p className="font-body text-body text-ink-secondary text-pretty">
+            One trusted person designated to receive shared assets if recovery is needed.
+          </p>
+        </section>
+
+        {/* Main Beneficiary Card */}
+        <article className="bg-surface border border-border rounded-card p-6 sm:p-card shadow-card flex flex-col gap-lg">
+          <div className="flex flex-wrap items-start justify-between gap-4">
+            <div className="flex items-center gap-4">
+              <span
+                aria-hidden="true"
+                className="w-14 h-14 rounded-full bg-sunken border border-border flex items-center justify-center font-title text-section-title text-ink shrink-0"
+              >
+                {beneficiary.initials}
+              </span>
+              <div>
+                <div className="flex items-baseline gap-2.5 flex-wrap">
+                  <h2 className="font-title text-section-title text-ink">{beneficiary.name}</h2>
+                  <span className="font-body text-body text-ink-secondary">
+                    · {beneficiary.relationship}
+                  </span>
+                </div>
+                <p className="font-body text-body text-ink-secondary mt-0.5">{beneficiary.email}</p>
+                <p className="font-caption text-caption uppercase text-ink-secondary mt-1.5 tabular-nums">
+                  Invited {beneficiary.invitedDate}
+                </p>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={resendInvitation}
+                className="min-h-[44px] px-4 py-2 rounded-control border border-ink text-ink bg-surface font-label text-label inline-flex items-center gap-2 hover:bg-sunken transition-colors duration-state-change ease-state-change focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage"
+              >
+                <Mail className="w-4 h-4" strokeWidth={1.75} />
+                <span>{invitationResent ? 'Invitation resent' : 'Resend invitation'}</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setDialogOpen(true)}
+                className="min-h-[44px] px-3 py-2 rounded-control font-label text-label text-ink-secondary hover:text-ink hover:bg-sunken transition-colors duration-state-change ease-state-change focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage"
+              >
+                Edit details
+              </button>
+
+              <button
+                type="button"
+                onClick={removeBeneficiary}
+                className="min-h-[44px] px-3 py-2 rounded-control font-label text-label text-ink inline-flex items-center gap-1.5 hover:bg-sunken transition-colors duration-state-change ease-state-change focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage"
+              >
+                <Trash2 className="w-4 h-4 text-clay" strokeWidth={1.75} />
+                <span>Remove</span>
+              </button>
+            </div>
+          </div>
+
+          {/* Three-Step Status Line */}
+          <div className="pt-4 border-t border-border flex flex-wrap items-center gap-3">
+            <StatusPill tone="sage" icon={CheckCircle2} label="Invited" />
+            <ChevronRight className="w-4 h-4 text-ink-tertiary hidden sm:block" strokeWidth={1.75} />
+            <StatusPill
+              tone={beneficiary.status === 'Verified' ? 'sage' : 'amber'}
+              icon={beneficiary.status === 'Verified' ? CheckCircle2 : Clock}
+              label={beneficiary.status === 'Verified' ? 'Accepted' : 'Accepted: pending'}
+            />
+            <ChevronRight className="w-4 h-4 text-ink-tertiary hidden sm:block" strokeWidth={1.75} />
+            <StatusPill tone="sunken" label="Identity verification: not available yet" />
+          </div>
+        </article>
+
+        {/* Below: 7 + 5 columns */}
+        <section className="grid grid-cols-1 lg:grid-cols-12 gap-card items-start">
+          {/* Left: What beneficiary can access */}
+          <article className="lg:col-span-7 bg-surface border border-border rounded-card p-6 sm:p-card shadow-card flex flex-col gap-md">
+            <div className="flex flex-wrap items-baseline justify-between gap-4">
+              <div>
+                <h2 className="font-body text-card-title text-ink">
+                  What {firstName} can access
+                </h2>
+                <p className="font-caption text-caption uppercase text-ink-secondary mt-1 tabular-nums">
+                  {sharedAssets.length} of {assets.length} assets shared after a recovery
+                </p>
+              </div>
+              <Link
+                to="/vault"
+                className="min-h-[44px] inline-flex items-center gap-1 font-label text-label text-ink hover:text-sage-deep transition-colors duration-state-change ease-state-change focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage rounded-control px-1 whitespace-nowrap shrink-0"
+              >
+                <span>Manage in My Vault</span>
+                <ArrowUpRight className="w-4 h-4" strokeWidth={1.75} />
+              </Link>
+            </div>
+
+            {sharedAssets.length === 0 ? (
+              <p className="font-body text-body text-ink-secondary py-4">
+                No assets are currently shared with {firstName}. You can toggle sharing on any asset inside My Vault.
+              </p>
+            ) : (
+              <ul className="divide-y divide-border/70">
+                {sharedAssets.map((item) => (
+                  <li key={item.id} className="py-2.5 flex items-center justify-between gap-4">
+                    <span className="font-body text-body text-ink">{item.title}</span>
+                    <span className="font-caption text-caption uppercase text-ink-secondary shrink-0">
+                      {item.category}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </article>
+
+          {/* Right: Quiet card "What beneficiary cannot see" */}
+          <article className="lg:col-span-5 bg-surface border border-border rounded-card p-6 sm:p-card shadow-card flex flex-col gap-md">
+            <div className="flex items-center gap-2.5">
+              <EyeOff className="w-[18px] h-[18px] text-sage-deep shrink-0" strokeWidth={1.75} />
+              <h2 className="font-body text-card-title text-ink">What {firstName} cannot see</h2>
+            </div>
+            <p className="font-body text-body text-ink-secondary text-pretty">
+              Nothing while you are active. Your vault, notes, and files remain completely private as long as your continuity check-in is on schedule.
+            </p>
+            <p className="font-body text-body text-ink-secondary text-pretty">
+              Unshared assets ({privateCount} currently marked Private) are never visible to {firstName}, even after a recovery.
+            </p>
+          </article>
+        </section>
+      </div>
+
+      <BeneficiaryDialog
+        open={dialogOpen}
+        initialData={beneficiary}
+        onClose={() => setDialogOpen(false)}
+        onSave={saveBeneficiary}
+      />
+    </AppShell>
+  );
+}

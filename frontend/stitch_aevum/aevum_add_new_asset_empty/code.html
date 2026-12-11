@@ -1,0 +1,522 @@
+<!DOCTYPE html><html lang="en"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Aevum — Add New Asset (Empty)</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'canvas': '#FAF6EF',
+        'surface': '#FFFDF9',
+        'sunken': '#F3EEE4',
+        'border': '#E9E2D4',
+        'ink': '#172036',
+        'ink-secondary': '#4A5468',
+        'ink-tertiary': '#8A90A0',
+        'sage': '#7E9C84',
+        'sage-deep': '#5F7F67',
+        'sage-tint': '#E6EEE7',
+        'amber': '#C79A3B',
+        'amber-tint': '#F6EBD0',
+        'clay': '#B5654F',
+      },
+      borderRadius: {
+        'control': '10px',
+        'card': '16px',
+        'full': '9999px',
+      },
+      spacing: {
+        'xs': '4px',
+        'sm': '8px',
+        'md': '16px',
+        'lg': '24px',
+        'card': '32px',
+        'section': '56px',
+      },
+      fontFamily: {
+        'display': ['"Fraunces"', 'sans-serif'],
+        'h1': ['"Fraunces"', 'sans-serif'],
+        'title': ['"Fraunces"', 'sans-serif'],
+        'body': ['"Inter"', 'sans-serif'],
+        'label': ['"Inter"', 'sans-serif'],
+        'caption': ['"Inter"', 'sans-serif'],
+      },
+      fontSize: {
+        'display-numeral': ['56px', { lineHeight: '64px', letterSpacing: '-0.02em', fontWeight: '400' }],
+        'display-numeral-mobile': ['32px', { lineHeight: '40px', letterSpacing: '-0.01em', fontWeight: '400' }],
+        'h1': ['44px', { lineHeight: '52px', letterSpacing: '-0.02em', fontWeight: '400' }],
+        'h1-mobile': ['32px', { lineHeight: '40px', letterSpacing: '-0.01em', fontWeight: '400' }],
+        'section-title': ['22px', { lineHeight: '30px', letterSpacing: '-0.01em', fontWeight: '500' }],
+        'card-title': ['17px', { lineHeight: '24px', letterSpacing: '0em', fontWeight: '500' }],
+        'body': ['15px', { lineHeight: '24px', letterSpacing: '0em', fontWeight: '400' }],
+        'body-medium': ['15px', { lineHeight: '24px', letterSpacing: '0em', fontWeight: '500' }],
+        'label': ['14px', { lineHeight: '20px', letterSpacing: '0em', fontWeight: '500' }],
+        'caption': ['12px', { lineHeight: '16px', letterSpacing: '0.08em', fontWeight: '500' }],
+      },
+      transitionDuration: {
+        'state-change': '150ms',
+        'dial-draw': '1200ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'dial-draw': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'dial-draw': 'ease-out',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,400;9..144,500&amp;family=Inter:wght@400;500;600&amp;display=swap" rel="stylesheet">
+  <script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+  <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+  <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+</head>
+<body class="bg-canvas text-ink font-body antialiased selection:bg-sage-tint selection:text-ink">
+  <div id="root"></div>
+
+  <script type="text/babel">
+    const { useState } = React;
+
+    /* ------------------------------------------------------------------
+     * Lucide-style SVG Icon Primitives
+     * ------------------------------------------------------------------ */
+    const Icon = ({ children, className = "w-4 h-4", ...props }) => (
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" className={className} aria-hidden="true" {...props}>
+        {children}
+      </svg>
+    );
+
+    const LayoutGridIcon = (p) => <Icon {...p}><rect width="7" height="7" x="3" y="3" rx="1" /><rect width="7" height="7" x="14" y="3" rx="1" /><rect width="7" height="7" x="14" y="14" rx="1" /><rect width="7" height="7" x="3" y="14" rx="1" /></Icon>;
+    const ArchiveIcon = (p) => <Icon {...p}><rect width="20" height="5" x="2" y="3" rx="1" /><path d="M4 8v11a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8" /><path d="M10 12h4" /></Icon>;
+    const UsersIcon = (p) => <Icon {...p}><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" /><circle cx="9" cy="7" r="4" /><path d="M22 21v-2a4 4 0 0 0-3-3.87" /><path d="M16 3.13a4 4 0 0 1 0 7.75" /></Icon>;
+    const SlidersHorizontalIcon = (p) => <Icon {...p}><line x1="21" x2="14" y1="4" y2="4" /><line x1="10" x2="3" y1="4" y2="4" /><line x1="21" x2="12" y1="12" y2="12" /><line x1="8" x2="3" y1="12" y2="12" /><line x1="21" x2="16" y1="20" y2="20" /><line x1="12" x2="3" y1="20" y2="20" /><line x1="14" x2="14" y1="2" y2="6" /><line x1="8" x2="8" y1="10" y2="14" /><line x1="16" x2="16" y1="18" y2="22" /></Icon>;
+    const ClockIcon = (p) => <Icon {...p}><circle cx="12" cy="12" r="10" /><polyline points="12 6 12 12 16 14" /></Icon>;
+    const BellIcon = (p) => <Icon {...p}><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9" /><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0" /></Icon>;
+    const ChevronDownIcon = (p) => <Icon {...p}><path d="m6 9 6 6 6-6" /></Icon>;
+    const ArrowLeftIcon = (p) => <Icon {...p}><path d="m12 19-7-7 7-7" /><path d="M19 12H5" /></Icon>;
+    const LockIcon = (p) => <Icon {...p}><rect width="18" height="11" x="3" y="11" rx="2" ry="2" /><path d="M7 11V7a5 5 0 0 1 10 0v4" /></Icon>;
+    const LandmarkIcon = (p) => <Icon {...p}><line x1="3" x2="21" y1="22" y2="22" /><line x1="6" x2="6" y1="18" y2="11" /><line x1="10" x2="10" y1="18" y2="11" /><line x1="14" x2="14" y1="18" y2="11" /><line x1="18" x2="18" y1="18" y2="11" /><polygon points="12 2 20 7 4 7" /></Icon>;
+    const FileTextIcon = (p) => <Icon {...p}><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z" /><path d="M14 2v4a2 2 0 0 0 2 2h4" /><path d="M10 9H8" /><path d="M16 13H8" /><path d="M16 17H8" /></Icon>;
+    const HeartHandshakeIcon = (p) => <Icon {...p}><path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z" /></Icon>;
+    const GlobeIcon = (p) => <Icon {...p}><circle cx="12" cy="12" r="10" /><path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20" /><path d="M2 12h20" /></Icon>;
+    const UploadCloudIcon = (p) => <Icon {...p}><path d="M4 14.899A7 7 0 1 1 15.71 8h1.79a4.5 4.5 0 0 1 2.5 8.242" /><path d="M12 12v9" /><path d="m16 16-4-4-4 4" /></Icon>;
+    const InfoIcon = (p) => <Icon {...p}><circle cx="12" cy="12" r="10" /><path d="M12 16v-4" /><path d="M12 8h.01" /></Icon>;
+    const AlertCircleIcon = (p) => <Icon {...p}><circle cx="12" cy="12" r="10" /><line x1="12" x2="12" y1="8" y2="12" /><line x1="12" x2="12.01" y1="16" y2="16" /></Icon>;
+
+    const OpenDialMark = ({ size = 24 }) => (
+      <svg width={size} height={size} viewBox="0 0 28 28" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+        <path d="M 6.93 21.07 A 10 10 0 1 1 21.07 21.07" stroke="#172036" strokeWidth="1.75" strokeLinecap="round" />
+        <line x1="14" y1="2" x2="14" y2="4.5" stroke="#5F7F67" strokeWidth="1.5" strokeLinecap="round" />
+        <line x1="26" y1="14" x2="23.5" y2="14" stroke="#8A90A0" strokeWidth="1.25" strokeLinecap="round" />
+        <line x1="2" y1="14" x2="4.5" y2="14" stroke="#8A90A0" strokeWidth="1.25" strokeLinecap="round" />
+        <circle cx="14" cy="14" r="2" fill="#5F7F67" />
+      </svg>
+    );
+
+    const StatusPill = ({ tone = "sunken", icon: PillIcon, label }) => {
+      const toneStyles = {
+        sage: "bg-sage-tint text-ink",
+        amber: "bg-amber-tint text-ink",
+        sunken: "bg-sunken text-ink-secondary",
+      };
+      const iconColors = {
+        sage: "text-sage-deep",
+        amber: "text-amber",
+        sunken: "text-ink-secondary",
+      };
+      return (
+        <span
+          role="status"
+          data-component-id={`status-pill-${tone}`}
+          data-component-type="badge"
+          data-component-variant={tone}
+          className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full font-label text-caption whitespace-nowrap ${toneStyles[tone]}`}
+        >
+          {PillIcon && <PillIcon className={`w-3.5 h-3.5 shrink-0 ${iconColors[tone]}`} />}
+          <span data-design-text-token="caption">{label}</span>
+        </span>
+      );
+    };
+
+    const Sidebar = ({ activeNav, onSelectNav }) => {
+      const navItems = [
+        { id: "overview", label: "Overview", icon: LayoutGridIcon },
+        { id: "vault", label: "My Vault", icon: ArchiveIcon },
+        { id: "beneficiaries", label: "Beneficiaries", icon: UsersIcon },
+        { id: "recovery", label: "Recovery Settings", icon: SlidersHorizontalIcon },
+        { id: "activity", label: "Activity", icon: ClockIcon },
+      ];
+
+      return (
+        <aside aria-label="Primary navigation" className="w-[264px] shrink-0 min-h-screen bg-canvas border-r border-border flex flex-col justify-between fixed inset-y-0 left-0 z-20">
+          <div>
+            <div className="h-[80px] px-lg flex items-center gap-3 border-b border-border/60">
+              <OpenDialMark size={26} />
+              <span data-design-text-token="section-title" className="font-title text-section-title text-ink tracking-tight">Aevum</span>
+            </div>
+            <nav className="px-md py-lg flex flex-col gap-xs">
+              {navItems.map((item) => {
+                const NavIcon = item.icon;
+                const isActive = activeNav === item.id;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => onSelectNav(item.id)}
+                    aria-current={isActive ? "page" : undefined}
+                    className={`relative w-full min-h-[44px] px-3.5 py-2.5 rounded-control flex items-center gap-3 font-label text-label transition-colors duration-state-change ease-state-change focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage ${
+                      isActive ? "bg-sage-tint text-ink" : "text-ink-secondary hover:text-ink hover:bg-sunken/70"
+                    }`}
+                  >
+                    {isActive && <span aria-hidden="true" className="absolute left-0 top-2 bottom-2 w-[2px] bg-sage rounded-full" />}
+                    <NavIcon className={`w-[18px] h-[18px] shrink-0 ${isActive ? "text-sage-deep" : "text-ink-secondary"}`} />
+                    <span data-design-text-token="label">{item.label}</span>
+                  </button>
+                );
+              })}
+            </nav>
+          </div>
+          <div className="p-lg border-t border-border">
+            <div className="flex items-start gap-2.5 mb-2.5">
+              <ClockIcon className="w-3.5 h-3.5 text-ink-secondary shrink-0 mt-1" />
+              <p data-design-text-token="caption" className="font-body text-caption text-ink-secondary leading-relaxed text-balance">
+                Vault draft · Created 18 Aug 2026
+              </p>
+            </div>
+            <div className="inline-flex items-center px-2.5 py-1 rounded-control bg-sunken border border-border">
+              <span data-design-text-token="caption" className="font-body text-caption text-ink-secondary">Protection: not yet enabled</span>
+            </div>
+          </div>
+        </aside>
+      );
+    };
+
+    const Topbar = ({ title }) => (
+      <header className="h-[80px] border-b border-border bg-canvas/95 sticky top-0 z-10 px-[56px] flex items-center justify-between">
+        <div className="max-w-[1080px] w-full mx-auto flex items-center justify-between">
+          <span data-design-text-token="section-title" className="font-title text-section-title text-ink">{title}</span>
+          <div className="flex items-center gap-md">
+            <button type="button" aria-label="Notifications (1 unread)" className="relative w-11 h-11 rounded-control inline-flex items-center justify-center text-ink-secondary hover:text-ink hover:bg-sunken transition-colors duration-state-change ease-state-change focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage">
+              <BellIcon className="w-5 h-5" />
+              <span aria-hidden="true" className="absolute top-2.5 right-2.5 w-2 h-2 rounded-full bg-amber ring-2 ring-canvas" />
+            </button>
+            <button type="button" className="min-h-[44px] pl-1.5 pr-2.5 py-1 rounded-control inline-flex items-center gap-2.5 hover:bg-sunken transition-colors duration-state-change ease-state-change focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage">
+              <span className="w-8 h-8 rounded-full bg-sunken border border-border flex items-center justify-center font-label text-caption text-ink">AM</span>
+              <span data-design-text-token="label" className="font-label text-label text-ink">Aarav Mehta</span>
+              <ChevronDownIcon className="w-4 h-4 text-ink-secondary" />
+            </button>
+          </div>
+        </div>
+      </header>
+    );
+
+    const AddAssetPage = ({ initialTitle = "", initialCategory = "Financial", initialDesc = "", initialFile = null, showTitleError = false }) => {
+      const [activeNav, setActiveNav] = useState("vault");
+      const [title, setTitle] = useState(initialTitle);
+      const [category, setCategory] = useState(initialCategory);
+      const [description, setDescription] = useState(initialDesc);
+      const [mode, setMode] = useState("upload");
+      const [instruction, setInstruction] = useState("");
+      const [shareWithMeera, setShareWithMeera] = useState(true);
+
+      const categories = [
+        { id: "Financial", icon: LandmarkIcon },
+        { id: "Documents", icon: FileTextIcon },
+        { id: "Personal", icon: HeartHandshakeIcon },
+        { id: "Digital Accounts", icon: GlobeIcon },
+      ];
+
+      return (
+        <div className="min-h-screen bg-canvas flex">
+          <Sidebar activeNav={activeNav} onSelectNav={setActiveNav} />
+
+          <div className="flex-1 ml-[264px] min-w-0 flex flex-col">
+            <Topbar title="My Vault" />
+
+            <main className="px-[56px] pt-[40px] pb-[56px] flex-1">
+              <div className="max-w-[952px] mx-auto">
+                {/* Back Link & Page Title */}
+                <div className="mb-lg">
+                  <a
+                    href="#my-vault"
+                    className="inline-flex items-center gap-2 min-h-[44px] font-label text-label text-ink-secondary hover:text-ink transition-colors duration-state-change ease-state-change focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage rounded-control pr-2"
+                  >
+                    <ArrowLeftIcon className="w-4 h-4" />
+                    <span data-design-text-token="label">Back to My Vault</span>
+                  </a>
+                  <h1 data-design-text-token="h1" className="font-h1 text-h1 text-ink mt-1">
+                    Add new asset
+                  </h1>
+                </div>
+
+                {/* Centered 640px Form + 280px Side Note */}
+                <div className="flex items-start gap-card">
+                  {/* 640px Form Column */}
+                  <form onSubmit={(e) => e.preventDefault()} className="w-[640px] shrink-0 flex flex-col gap-lg">
+                    {/* Main Form Card */}
+                    <div className="bg-surface border border-border rounded-card p-card shadow-[0_1px_2px_rgba(23,32,54,.04),0_12px_32px_-16px_rgba(23,32,54,.10)] flex flex-col gap-lg">
+                      {/* Title Field */}
+                      <div className="flex flex-col gap-sm">
+                        <label htmlFor="asset-title" data-design-text-token="label" className="font-label text-label text-ink">
+                          Title
+                        </label>
+                        <input
+                          id="asset-title"
+                          type="text"
+                          value={title}
+                          onChange={(e) => setTitle(e.target.value)}
+                          placeholder="e.g. Primary savings account"
+                          aria-invalid={showTitleError ? "true" : undefined}
+                          className={`w-full min-h-[44px] px-3.5 py-2.5 rounded-control bg-surface border font-body text-body text-ink placeholder:text-ink-tertiary focus:outline-none focus:ring-2 ${
+                            showTitleError
+                              ? "border-clay focus:border-clay focus:ring-clay/25"
+                              : "border-border focus:border-sage focus:ring-sage/30"
+                          }`}
+                        />
+                        {showTitleError && (
+                          <div className="flex items-center gap-1.5 text-clay" role="alert">
+                            <AlertCircleIcon className="w-4 h-4 shrink-0" />
+                            <span data-design-text-token="label" className="font-label text-label">
+                              Please enter a title for this asset.
+                            </span>
+                          </div>
+                        )}
+                      </div>
+
+                      {/* Category: Four Selectable Cards */}
+                      <div className="flex flex-col gap-sm">
+                        <span data-design-text-token="label" className="font-label text-label text-ink">
+                          Category
+                        </span>
+                        <div className="grid grid-cols-2 gap-md" role="radiogroup" aria-label="Asset category">
+                          {categories.map((cat) => {
+                            const CatIcon = cat.icon;
+                            const isSelected = category === cat.id;
+                            return (
+                              <button
+                                key={cat.id}
+                                type="button"
+                                role="radio"
+                                aria-checked={isSelected}
+                                onClick={() => setCategory(cat.id)}
+                                className={`min-h-[56px] px-4 py-3 rounded-control border flex items-center gap-3 font-label text-label transition-colors duration-state-change ease-state-change focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage ${
+                                  isSelected
+                                    ? "bg-sage-tint border-sage text-ink"
+                                    : "bg-surface border-border text-ink-secondary hover:text-ink hover:bg-sunken/50"
+                                }`}
+                              >
+                                <CatIcon className={`w-[18px] h-[18px] shrink-0 ${isSelected ? "text-sage-deep" : "text-ink-secondary"}`} />
+                                <span data-design-text-token="label">{cat.id}</span>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+
+                      {/* Description with 500-char counter */}
+                      <div className="flex flex-col gap-sm">
+                        <div className="flex items-baseline justify-between gap-2">
+                          <label htmlFor="asset-desc" data-design-text-token="label" className="font-label text-label text-ink">
+                            Description
+                          </label>
+                          <span data-design-text-token="caption" className="font-caption text-caption text-ink-secondary tabular-nums">
+                            {description.length} / 500
+                          </span>
+                        </div>
+                        <textarea
+                          id="asset-desc"
+                          rows={3}
+                          maxLength={500}
+                          value={description}
+                          onChange={(e) => setDescription(e.target.value)}
+                          placeholder="Add helpful context, account location, or why this matters."
+                          className="w-full px-3.5 py-2.5 rounded-control bg-surface border border-border font-body text-body text-ink placeholder:text-ink-tertiary focus:outline-none focus:border-sage focus:ring-2 focus:ring-sage/30 resize-none"
+                        />
+                      </div>
+
+                      {/* Segmented Control: Upload a file | Write an instruction */}
+                      <div className="flex flex-col gap-md">
+                        <div className="inline-flex p-1 rounded-control bg-sunken border border-border self-start" role="tablist" aria-label="Asset content type">
+                          <button
+                            type="button"
+                            role="tab"
+                            aria-selected={mode === "upload"}
+                            onClick={() => setMode("upload")}
+                            className={`min-h-[36px] px-4 py-1.5 rounded-[8px] font-label text-label transition-colors duration-state-change ease-state-change focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage ${
+                              mode === "upload" ? "bg-surface text-ink shadow-sm" : "text-ink-secondary hover:text-ink"
+                            }`}
+                          >
+                            <span data-design-text-token="label">Upload a file</span>
+                          </button>
+                          <button
+                            type="button"
+                            role="tab"
+                            aria-selected={mode === "instruction"}
+                            onClick={() => setMode("instruction")}
+                            className={`min-h-[36px] px-4 py-1.5 rounded-[8px] font-label text-label transition-colors duration-state-change ease-state-change focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage ${
+                              mode === "instruction" ? "bg-surface text-ink shadow-sm" : "text-ink-secondary hover:text-ink"
+                            }`}
+                          >
+                            <span data-design-text-token="label">Write an instruction</span>
+                          </button>
+                        </div>
+
+                        {mode === "upload" ? (
+                          initialFile ? (
+                            <div className="p-md rounded-card border border-border bg-sunken/60 flex items-center justify-between gap-4">
+                              <div className="flex items-center gap-3 min-w-0">
+                                <span className="w-10 h-10 rounded-control bg-surface border border-border flex items-center justify-center text-sage-deep shrink-0">
+                                  <FileTextIcon className="w-5 h-5" />
+                                </span>
+                                <div className="min-w-0">
+                                  <p data-design-text-token="body-medium" className="font-body text-body-medium text-ink truncate">
+                                    {initialFile.name}
+                                  </p>
+                                  <p data-design-text-token="caption" className="font-caption text-caption text-ink-secondary tabular-nums">
+                                    {initialFile.size} · Ready to save
+                                  </p>
+                                </div>
+                              </div>
+                              <button type="button" className="min-h-[44px] px-3 font-label text-label text-ink-secondary hover:text-ink">
+                                <span data-design-text-token="label">Replace</span>
+                              </button>
+                            </div>
+                          ) : (
+                            <div className="p-lg rounded-card border border-dashed border-border bg-canvas/50 flex flex-col items-center text-center gap-2">
+                              <span className="w-10 h-10 rounded-full bg-sunken flex items-center justify-center text-ink-secondary">
+                                <UploadCloudIcon className="w-5 h-5" />
+                              </span>
+                              <p data-design-text-token="body-medium" className="font-body text-body-medium text-ink">
+                                Drop a file here, or <span className="underline underline-offset-4">browse</span>
+                              </p>
+                              <p data-design-text-token="caption" className="font-caption text-caption uppercase text-ink-secondary">
+                                PDF, JPG, PNG, TXT · UP TO 10 MB
+                              </p>
+                            </div>
+                          )
+                        ) : (
+                          <textarea
+                            rows={4}
+                            value={instruction}
+                            onChange={(e) => setInstruction(e.target.value)}
+                            placeholder="Write clear steps for Meera to follow if recovery is needed…"
+                            className="w-full px-3.5 py-2.5 rounded-control bg-surface border border-border font-body text-body text-ink placeholder:text-ink-tertiary focus:outline-none focus:border-sage focus:ring-2 focus:ring-sage/30 resize-none"
+                          />
+                        )}
+                      </div>
+                    </div>
+
+                    {/* Sharing Card: Share with Meera Mehta after a recovery */}
+                    <div className="bg-surface border border-border rounded-card p-card shadow-[0_1px_2px_rgba(23,32,54,.04),0_12px_32px_-16px_rgba(23,32,54,.10)] flex flex-col gap-md">
+                      <div className="flex items-start justify-between gap-4">
+                        <div>
+                          <h2 data-design-text-token="card-title" className="font-body text-card-title text-ink">
+                            Share with Meera Mehta after a recovery
+                          </h2>
+                          <p data-design-text-token="body" className="font-body text-body text-ink-secondary mt-1">
+                            Meera cannot see this asset while you are active.
+                          </p>
+                        </div>
+
+                        <button
+                          type="button"
+                          role="switch"
+                          aria-checked={shareWithMeera}
+                          aria-label="Share with Meera Mehta after a recovery"
+                          onClick={() => setShareWithMeera(!shareWithMeera)}
+                          className={`relative inline-flex h-7 w-12 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-state-change ease-state-change focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage focus-visible:ring-offset-2 ${
+                            shareWithMeera ? "bg-sage" : "bg-border"
+                          }`}
+                        >
+                          <span
+                            aria-hidden="true"
+                            className={`pointer-events-none inline-block h-6 w-6 transform rounded-full bg-surface shadow transition duration-state-change ease-state-change ${
+                              shareWithMeera ? "translate-x-5" : "translate-x-0"
+                            }`}
+                          />
+                        </button>
+                      </div>
+
+                      <div className="pt-4 border-t border-border flex items-center justify-between gap-4">
+                        <StatusPill tone="sunken" icon={LockIcon} label="Protection: not yet enabled" />
+                        <span data-design-text-token="label" className="font-label text-label text-ink-secondary">
+                          Encryption and anchoring will be enabled later.
+                        </span>
+                      </div>
+                    </div>
+                  </form>
+
+                  {/* 280px Side Note */}
+                  <aside aria-label="Guidance" className="w-[280px] shrink-0 bg-surface border border-border rounded-card p-card shadow-[0_1px_2px_rgba(23,32,54,.04),0_12px_32px_-16px_rgba(23,32,54,.10)] flex flex-col gap-md">
+                    <div className="flex items-center gap-2">
+                      <InfoIcon className="w-4 h-4 text-sage-deep shrink-0" />
+                      <h2 data-design-text-token="body-medium" className="font-body text-body-medium text-ink whitespace-nowrap">
+                        What happens to this asset
+                      </h2>
+                    </div>
+                    <p data-design-text-token="body" className="font-body text-body text-ink-secondary text-pretty">
+                      Your entry stays private in your vault while you check in on schedule every 30 days.
+                    </p>
+                    <p data-design-text-token="body" className="font-body text-body text-ink-secondary text-pretty">
+                      If a check-in is missed, a 14-day grace period begins before anything shared is released to Meera.
+                    </p>
+                  </aside>
+                </div>
+              </div>
+            </main>
+
+            {/* Footer */}
+            <footer className="bg-canvas border-t border-border px-[56px] py-5">
+              <div className="max-w-[952px] mx-auto flex items-center justify-between gap-4">
+                <button
+                  type="button"
+                  data-component-id="button-tertiary"
+                  data-component-type="button"
+                  data-component-variant="tertiary"
+                  className="min-h-[44px] px-3 py-2 rounded-control font-label text-label text-ink-secondary hover:text-ink transition-colors duration-state-change ease-state-change focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage"
+                >
+                  <span data-design-text-token="label">Cancel</span>
+                </button>
+
+                <div className="flex items-center gap-md">
+                  <button
+                    type="button"
+                    data-component-id="button-secondary"
+                    data-component-type="button"
+                    data-component-variant="secondary"
+                    className="min-h-[44px] px-5 py-2.5 rounded-control border border-ink text-ink bg-surface font-label text-label hover:bg-sunken transition-colors duration-state-change ease-state-change focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage"
+                  >
+                    <span data-design-text-token="label">Save as draft</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    data-component-id="button-primary"
+                    data-component-type="button"
+                    data-component-variant="primary"
+                    className="min-h-[44px] px-5 py-2.5 rounded-control bg-ink text-surface font-label text-label hover:bg-ink/90 transition-colors duration-state-change ease-state-change focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage focus-visible:ring-offset-2 focus-visible:ring-offset-canvas"
+                  >
+                    <span data-design-text-token="label">Save asset</span>
+                  </button>
+                </div>
+              </div>
+            </footer>
+          </div>
+        </div>
+      );
+    };
+
+    const root = ReactDOM.createRoot(document.getElementById("root"));
+    root.render(<AddAssetPage />);
+  </script>
+
+
+</body></html>

@@ -1,0 +1,375 @@
+<!DOCTYPE html><html lang="en"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Aevum — Beneficiaries</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'canvas': '#FAF6EF',
+        'surface': '#FFFDF9',
+        'sunken': '#F3EEE4',
+        'border': '#E9E2D4',
+        'ink': '#172036',
+        'ink-secondary': '#4A5468',
+        'ink-tertiary': '#8A90A0',
+        'sage': '#7E9C84',
+        'sage-deep': '#5F7F67',
+        'sage-tint': '#E6EEE7',
+        'amber': '#C79A3B',
+        'amber-tint': '#F6EBD0',
+        'clay': '#B5654F',
+      },
+      borderRadius: {
+        'control': '10px',
+        'card': '16px',
+        'full': '9999px',
+      },
+      spacing: {
+        'xs': '4px',
+        'sm': '8px',
+        'md': '16px',
+        'lg': '24px',
+        'card': '32px',
+        'section': '56px',
+      },
+      fontFamily: {
+        'display': ['"Fraunces"', 'sans-serif'],
+        'h1': ['"Fraunces"', 'sans-serif'],
+        'title': ['"Fraunces"', 'sans-serif'],
+        'body': ['"Inter"', 'sans-serif'],
+        'label': ['"Inter"', 'sans-serif'],
+        'caption': ['"Inter"', 'sans-serif'],
+      },
+      fontSize: {
+        'display-numeral': ['56px', { lineHeight: '64px', letterSpacing: '-0.02em', fontWeight: '400' }],
+        'display-numeral-mobile': ['32px', { lineHeight: '40px', letterSpacing: '-0.01em', fontWeight: '400' }],
+        'h1': ['44px', { lineHeight: '52px', letterSpacing: '-0.02em', fontWeight: '400' }],
+        'h1-mobile': ['32px', { lineHeight: '40px', letterSpacing: '-0.01em', fontWeight: '400' }],
+        'section-title': ['22px', { lineHeight: '30px', letterSpacing: '-0.01em', fontWeight: '500' }],
+        'card-title': ['17px', { lineHeight: '24px', letterSpacing: '0em', fontWeight: '500' }],
+        'body': ['15px', { lineHeight: '24px', letterSpacing: '0em', fontWeight: '400' }],
+        'body-medium': ['15px', { lineHeight: '24px', letterSpacing: '0em', fontWeight: '500' }],
+        'label': ['14px', { lineHeight: '20px', letterSpacing: '0em', fontWeight: '500' }],
+        'caption': ['12px', { lineHeight: '16px', letterSpacing: '0.08em', fontWeight: '500' }],
+      },
+      transitionDuration: {
+        'state-change': '150ms',
+        'dial-draw': '1200ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'dial-draw': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'dial-draw': 'ease-out',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,400;9..144,500&amp;family=Inter:wght@400;500;600&amp;display=swap" rel="stylesheet">
+  <script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+  <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+  <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+</head>
+<body class="bg-canvas text-ink font-body antialiased selection:bg-sage-tint selection:text-ink">
+  <div id="root"></div>
+
+  <script type="text/babel">
+    const { useState } = React;
+
+    const Icon = ({ children, className = "w-4 h-4", ...props }) => (
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" className={className} aria-hidden="true" {...props}>
+        {children}
+      </svg>
+    );
+
+    const LayoutGridIcon = (p) => <Icon {...p}><rect width="7" height="7" x="3" y="3" rx="1" /><rect width="7" height="7" x="14" y="3" rx="1" /><rect width="7" height="7" x="14" y="14" rx="1" /><rect width="7" height="7" x="3" y="14" rx="1" /></Icon>;
+    const ArchiveIcon = (p) => <Icon {...p}><rect width="20" height="5" x="2" y="3" rx="1" /><path d="M4 8v11a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8" /><path d="M10 12h4" /></Icon>;
+    const UsersIcon = (p) => <Icon {...p}><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" /><circle cx="9" cy="7" r="4" /><path d="M22 21v-2a4 4 0 0 0-3-3.87" /><path d="M16 3.13a4 4 0 0 1 0 7.75" /></Icon>;
+    const SlidersHorizontalIcon = (p) => <Icon {...p}><line x1="21" x2="14" y1="4" y2="4" /><line x1="10" x2="3" y1="4" y2="4" /><line x1="21" x2="12" y1="12" y2="12" /><line x1="8" x2="3" y1="12" y2="12" /><line x1="21" x2="16" y1="20" y2="20" /><line x1="12" x2="3" y1="20" y2="20" /><line x1="14" x2="14" y1="2" y2="6" /><line x1="8" x2="8" y1="10" y2="14" /><line x1="16" x2="16" y1="18" y2="22" /></Icon>;
+    const ClockIcon = (p) => <Icon {...p}><circle cx="12" cy="12" r="10" /><polyline points="12 6 12 12 16 14" /></Icon>;
+    const BellIcon = (p) => <Icon {...p}><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9" /><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0" /></Icon>;
+    const ChevronDownIcon = (p) => <Icon {...p}><path d="m6 9 6 6 6-6" /></Icon>;
+    const ChevronRightIcon = (p) => <Icon {...p}><path d="m9 18 6-6-6-6" /></Icon>;
+    const CheckCircle2Icon = (p) => <Icon {...p}><circle cx="12" cy="12" r="10" /><path d="m9 12 2 2 4-4" /></Icon>;
+    const MailIcon = (p) => <Icon {...p}><rect width="20" height="16" x="2" y="4" rx="2" /><path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7" /></Icon>;
+    const EyeOffIcon = (p) => <Icon {...p}><path d="M9.88 9.88a3 3 0 1 0 4.24 4.24" /><path d="M10.73 5.08A10.43 10.43 0 0 1 12 5c7 0 10 7 10 7a13.16 13.16 0 0 1-1.67 2.68" /><path d="M6.61 6.61A13.526 13.526 0 0 0 2 12s3 7 10 7a9.74 9.74 0 0 0 5.39-1.61" /><line x1="2" x2="22" y1="2" y2="22" /></Icon>;
+    const ArrowUpRightIcon = (p) => <Icon {...p}><path d="M7 7h10v10" /><path d="M7 17 17 7" /></Icon>;
+    const Trash2Icon = (p) => <Icon {...p}><path d="M3 6h18" /><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6" /><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2" /><line x1="10" x2="10" y1="11" y2="17" /><line x1="14" x2="14" y1="11" y2="17" /></Icon>;
+
+    const OpenDialMark = ({ size = 24 }) => (
+      <svg width={size} height={size} viewBox="0 0 28 28" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+        <path d="M 6.93 21.07 A 10 10 0 1 1 21.07 21.07" stroke="#172036" strokeWidth="1.75" strokeLinecap="round" />
+        <line x1="14" y1="2" x2="14" y2="4.5" stroke="#5F7F67" strokeWidth="1.5" strokeLinecap="round" />
+        <line x1="26" y1="14" x2="23.5" y2="14" stroke="#8A90A0" strokeWidth="1.25" strokeLinecap="round" />
+        <line x1="2" y1="14" x2="4.5" y2="14" stroke="#8A90A0" strokeWidth="1.25" strokeLinecap="round" />
+        <circle cx="14" cy="14" r="2" fill="#5F7F67" />
+      </svg>
+    );
+
+    const StatusPill = ({ tone = "sunken", icon: PillIcon, label }) => {
+      const toneStyles = { sage: "bg-sage-tint text-ink", amber: "bg-amber-tint text-ink", sunken: "bg-sunken text-ink-secondary" };
+      const iconColors = { sage: "text-sage-deep", amber: "text-amber", sunken: "text-ink-secondary" };
+      return (
+        <span role="status" data-component-id={`status-pill-${tone}`} data-component-type="badge" data-component-variant={tone} className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full font-label text-caption whitespace-nowrap ${toneStyles[tone]}`}>
+          {PillIcon && <PillIcon className={`w-3.5 h-3.5 shrink-0 ${iconColors[tone]}`} />}
+          <span data-design-text-token="caption">{label}</span>
+        </span>
+      );
+    };
+
+    const Sidebar = ({ activeNav, onSelectNav }) => {
+      const navItems = [
+        { id: "overview", label: "Overview", icon: LayoutGridIcon },
+        { id: "vault", label: "My Vault", icon: ArchiveIcon },
+        { id: "beneficiaries", label: "Beneficiaries", icon: UsersIcon },
+        { id: "recovery", label: "Recovery Settings", icon: SlidersHorizontalIcon },
+        { id: "activity", label: "Activity", icon: ClockIcon },
+      ];
+
+      return (
+        <aside aria-label="Primary navigation" className="w-[264px] shrink-0 min-h-screen bg-canvas border-r border-border flex flex-col justify-between fixed inset-y-0 left-0 z-20">
+          <div>
+            <div className="h-[80px] px-lg flex items-center gap-3 border-b border-border/60">
+              <OpenDialMark size={26} />
+              <span data-design-text-token="section-title" className="font-title text-section-title text-ink tracking-tight">Aevum</span>
+            </div>
+            <nav className="px-md py-lg flex flex-col gap-xs">
+              {navItems.map((item) => {
+                const NavIcon = item.icon;
+                const isActive = activeNav === item.id;
+                return (
+                  <button key={item.id} type="button" onClick={() => onSelectNav(item.id)} aria-current={isActive ? "page" : undefined} className={`relative w-full min-h-[44px] px-3.5 py-2.5 rounded-control flex items-center gap-3 font-label text-label transition-colors duration-state-change ease-state-change focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage ${isActive ? "bg-sage-tint text-ink" : "text-ink-secondary hover:text-ink hover:bg-sunken/70"}`}>
+                    {isActive && <span aria-hidden="true" className="absolute left-0 top-2 bottom-2 w-[2px] bg-sage rounded-full" />}
+                    <NavIcon className={`w-[18px] h-[18px] shrink-0 ${isActive ? "text-sage-deep" : "text-ink-secondary"}`} />
+                    <span data-design-text-token="label">{item.label}</span>
+                  </button>
+                );
+              })}
+            </nav>
+          </div>
+          <div className="p-lg border-t border-border">
+            <div className="flex items-start gap-2.5 mb-2.5">
+              <ClockIcon className="w-3.5 h-3.5 text-ink-secondary shrink-0 mt-1" />
+              <p data-design-text-token="caption" className="font-body text-caption text-ink-secondary leading-relaxed text-balance">Vault draft · Created 18 Aug 2026</p>
+            </div>
+            <div className="inline-flex items-center px-2.5 py-1 rounded-control bg-sunken border border-border">
+              <span data-design-text-token="caption" className="font-body text-caption text-ink-secondary">Protection: not yet enabled</span>
+            </div>
+          </div>
+        </aside>
+      );
+    };
+
+    const Topbar = ({ title }) => (
+      <header className="h-[80px] border-b border-border bg-canvas/95 sticky top-0 z-10 px-[56px] flex items-center justify-between">
+        <div className="max-w-[1080px] w-full mx-auto flex items-center justify-between">
+          <span data-design-text-token="section-title" className="font-title text-section-title text-ink">{title}</span>
+          <div className="flex items-center gap-md">
+            <button type="button" aria-label="Notifications (1 unread)" className="relative w-11 h-11 rounded-control inline-flex items-center justify-center text-ink-secondary hover:text-ink hover:bg-sunken transition-colors duration-state-change ease-state-change focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage">
+              <BellIcon className="w-5 h-5" />
+              <span aria-hidden="true" className="absolute top-2.5 right-2.5 w-2 h-2 rounded-full bg-amber ring-2 ring-canvas" />
+            </button>
+            <button type="button" className="min-h-[44px] pl-1.5 pr-2.5 py-1 rounded-control inline-flex items-center gap-2.5 hover:bg-sunken transition-colors duration-state-change ease-state-change focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage">
+              <span className="w-8 h-8 rounded-full bg-sunken border border-border flex items-center justify-center font-label text-caption text-ink">AM</span>
+              <span data-design-text-token="label" className="font-label text-label text-ink">Aarav Mehta</span>
+              <ChevronDownIcon className="w-4 h-4 text-ink-secondary" />
+            </button>
+          </div>
+        </div>
+      </header>
+    );
+
+    const SHARED_ASSETS = [
+      { title: "Primary savings account", category: "Financial" },
+      { title: "Brokerage account", category: "Financial" },
+      { title: "Term life policy", category: "Financial" },
+      { title: "Will (signed copy)", category: "Documents" },
+      { title: "Property deed", category: "Documents" },
+      { title: "Passport copy", category: "Documents" },
+      { title: "Family medical directive", category: "Documents" },
+      { title: "Home insurance policy", category: "Documents" },
+      { title: "Letter to Meera", category: "Personal" },
+    ];
+
+    const BeneficiariesApp = () => {
+      const [activeNav, setActiveNav] = useState("beneficiaries");
+      const [resent, setResent] = useState(false);
+
+      return (
+        <div className="min-h-screen bg-canvas flex">
+          <Sidebar activeNav={activeNav} onSelectNav={setActiveNav} />
+
+          <div className="flex-1 ml-[264px] min-w-0 flex flex-col">
+            <Topbar title="Beneficiaries" />
+
+            <main className="px-[56px] py-[56px]">
+              <div className="max-w-[1080px] mx-auto flex flex-col gap-card">
+                {/* Page Header */}
+                <section className="pb-lg border-b border-border flex items-end justify-between gap-4">
+                  <div>
+                    <span data-design-text-token="caption" className="font-caption text-caption uppercase text-ink-secondary">
+                      Trusted contact · 1 of 1
+                    </span>
+                    <h1 data-design-text-token="h1" className="font-h1 text-h1 text-ink mt-2">
+                      Beneficiaries
+                    </h1>
+                  </div>
+                </section>
+
+                {/* Main Beneficiary Card: Meera Mehta */}
+                <article
+                  data-component-id="beneficiary-main-card"
+                  data-component-type="card"
+                  data-component-variant="action"
+                  className="bg-surface border border-border rounded-card p-card shadow-[0_1px_2px_rgba(23,32,54,.04),0_12px_32px_-16px_rgba(23,32,54,.10)] flex flex-col gap-lg"
+                >
+                  <div className="flex flex-wrap items-start justify-between gap-4">
+                    <div className="flex items-center gap-4">
+                      <span aria-hidden="true" className="w-14 h-14 rounded-full bg-sunken border border-border flex items-center justify-center font-title text-section-title text-ink shrink-0">
+                        MM
+                      </span>
+                      <div>
+                        <div className="flex items-baseline gap-2.5">
+                          <h2 data-design-text-token="section-title" className="font-title text-section-title text-ink">
+                            Meera Mehta
+                          </h2>
+                          <span data-design-text-token="body" className="font-body text-body text-ink-secondary">
+                            · Mother
+                          </span>
+                        </div>
+                        <p data-design-text-token="body" className="font-body text-body text-ink-secondary mt-0.5">
+                          meera.mehta@gmail.com
+                        </p>
+                        <p data-design-text-token="caption" className="font-caption text-caption uppercase text-ink-secondary mt-1.5 tabular-nums">
+                          Invited 29 Nov
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setResent(true)}
+                        data-component-id="button-secondary"
+                        data-component-type="button"
+                        data-component-variant="secondary"
+                        className="min-h-[44px] px-4 py-2 rounded-control border border-ink text-ink bg-surface font-label text-label inline-flex items-center gap-2 hover:bg-sunken transition-colors duration-state-change ease-state-change focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage"
+                      >
+                        <MailIcon className="w-4 h-4" />
+                        <span data-design-text-token="label">{resent ? "Invitation resent" : "Resend invitation"}</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        className="min-h-[44px] px-3 py-2 rounded-control font-label text-label text-ink-secondary hover:text-ink hover:bg-sunken transition-colors duration-state-change ease-state-change focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage"
+                      >
+                        <span data-design-text-token="label">Edit details</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        className="min-h-[44px] px-3 py-2 rounded-control font-label text-label text-ink inline-flex items-center gap-1.5 hover:bg-sunken transition-colors duration-state-change ease-state-change focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage"
+                      >
+                        <Trash2Icon className="w-4 h-4 text-clay" />
+                        <span data-design-text-token="label">Remove</span>
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Three-Step Status Line */}
+                  <div className="pt-4 border-t border-border flex flex-wrap items-center gap-3">
+                    <div className="flex items-center gap-2">
+                      <StatusPill tone="sage" icon={CheckCircle2Icon} label="Invited" />
+                    </div>
+                    <ChevronRightIcon className="w-4 h-4 text-ink-tertiary" />
+                    <div className="flex items-center gap-2">
+                      <StatusPill tone="amber" icon={ClockIcon} label="Accepted: pending" />
+                    </div>
+                    <ChevronRightIcon className="w-4 h-4 text-ink-tertiary" />
+                    <div className="flex items-center gap-2">
+                      <StatusPill tone="sunken" label="Identity verification: not available yet" />
+                    </div>
+                  </div>
+                </article>
+
+                {/* Below: 7 + 5 columns */}
+                <section className="grid grid-cols-12 gap-card items-start">
+                  {/* Left: What Meera can access (9 shared assets) */}
+                  <article
+                    data-component-id="shared-assets-card"
+                    data-component-type="card"
+                    data-component-variant="action"
+                    className="col-span-7 bg-surface border border-border rounded-card p-card shadow-[0_1px_2px_rgba(23,32,54,.04),0_12px_32px_-16px_rgba(23,32,54,.10)] flex flex-col gap-md"
+                  >
+                    <div className="flex items-baseline justify-between gap-4">
+                      <div>
+                        <h2 data-design-text-token="card-title" className="font-body text-card-title text-ink">
+                          What Meera can access
+                        </h2>
+                        <p data-design-text-token="caption" className="font-caption text-caption uppercase text-ink-secondary mt-1 tabular-nums">
+                          9 of 14 assets shared after a recovery
+                        </p>
+                      </div>
+                      <a href="#my-vault" className="min-h-[44px] inline-flex items-center gap-1 font-label text-label text-ink hover:text-sage-deep transition-colors duration-state-change ease-state-change focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage rounded-control px-1 whitespace-nowrap shrink-0">
+                        <span data-design-text-token="label">Manage in My Vault</span>
+                        <ArrowUpRightIcon className="w-4 h-4" />
+                      </a>
+                    </div>
+
+                    <ul className="divide-y divide-border/70">
+                      {SHARED_ASSETS.map((item) => (
+                        <li key={item.title} className="py-2.5 flex items-center justify-between gap-4">
+                          <span data-design-text-token="body" className="font-body text-body text-ink">
+                            {item.title}
+                          </span>
+                          <span data-design-text-token="caption" className="font-caption text-caption uppercase text-ink-secondary shrink-0">
+                            {item.category}
+                          </span>
+                        </li>
+                      ))}
+                    </ul>
+                  </article>
+
+                  {/* Right: Quiet card "What Meera cannot see" */}
+                  <article
+                    data-component-id="privacy-note-card"
+                    data-component-type="card"
+                    data-component-variant="elevated"
+                    className="col-span-5 bg-surface border border-border rounded-card p-card shadow-[0_1px_2px_rgba(23,32,54,.04),0_12px_32px_-16px_rgba(23,32,54,.10)] flex flex-col gap-md"
+                  >
+                    <div className="flex items-center gap-2.5">
+                      <EyeOffIcon className="w-[18px] h-[18px] text-sage-deep shrink-0" />
+                      <h2 data-design-text-token="card-title" className="font-body text-card-title text-ink">
+                        What Meera cannot see
+                      </h2>
+                    </div>
+                    <p data-design-text-token="body" className="font-body text-body text-ink-secondary text-pretty">
+                      Nothing while you are active. Your vault, notes, and files remain completely private as long as your continuity check-in is on schedule.
+                    </p>
+                    <p data-design-text-token="body" className="font-body text-body text-ink-secondary text-pretty">
+                      Unshared assets (5 currently marked Private) are never visible to Meera, even after a recovery.
+                    </p>
+                  </article>
+                </section>
+              </div>
+            </main>
+          </div>
+        </div>
+      );
+    };
+
+    const root = ReactDOM.createRoot(document.getElementById("root"));
+    root.render(<BeneficiariesApp />);
+  </script>
+
+
+</body></html>

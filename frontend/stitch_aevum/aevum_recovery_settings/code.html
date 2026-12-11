@@ -1,0 +1,487 @@
+<!DOCTYPE html><html lang="en"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Aevum — Recovery Settings</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'canvas': '#FAF6EF',
+        'surface': '#FFFDF9',
+        'sunken': '#F3EEE4',
+        'border': '#E9E2D4',
+        'ink': '#172036',
+        'ink-secondary': '#4A5468',
+        'ink-tertiary': '#8A90A0',
+        'sage': '#7E9C84',
+        'sage-deep': '#5F7F67',
+        'sage-tint': '#E6EEE7',
+        'amber': '#C79A3B',
+        'amber-tint': '#F6EBD0',
+        'clay': '#B5654F',
+      },
+      borderRadius: {
+        'control': '10px',
+        'card': '16px',
+        'full': '9999px',
+      },
+      spacing: {
+        'xs': '4px',
+        'sm': '8px',
+        'md': '16px',
+        'lg': '24px',
+        'card': '32px',
+        'section': '56px',
+      },
+      fontFamily: {
+        'display': ['"Fraunces"', 'sans-serif'],
+        'h1': ['"Fraunces"', 'sans-serif'],
+        'title': ['"Fraunces"', 'sans-serif'],
+        'body': ['"Inter"', 'sans-serif'],
+        'label': ['"Inter"', 'sans-serif'],
+        'caption': ['"Inter"', 'sans-serif'],
+      },
+      fontSize: {
+        'display-numeral': ['56px', { lineHeight: '64px', letterSpacing: '-0.02em', fontWeight: '400' }],
+        'display-numeral-mobile': ['32px', { lineHeight: '40px', letterSpacing: '-0.01em', fontWeight: '400' }],
+        'h1': ['44px', { lineHeight: '52px', letterSpacing: '-0.02em', fontWeight: '400' }],
+        'h1-mobile': ['32px', { lineHeight: '40px', letterSpacing: '-0.01em', fontWeight: '400' }],
+        'section-title': ['22px', { lineHeight: '30px', letterSpacing: '-0.01em', fontWeight: '500' }],
+        'card-title': ['17px', { lineHeight: '24px', letterSpacing: '0em', fontWeight: '500' }],
+        'body': ['15px', { lineHeight: '24px', letterSpacing: '0em', fontWeight: '400' }],
+        'body-medium': ['15px', { lineHeight: '24px', letterSpacing: '0em', fontWeight: '500' }],
+        'label': ['14px', { lineHeight: '20px', letterSpacing: '0em', fontWeight: '500' }],
+        'caption': ['12px', { lineHeight: '16px', letterSpacing: '0.08em', fontWeight: '500' }],
+      },
+      transitionDuration: {
+        'state-change': '150ms',
+        'dial-draw': '1200ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'dial-draw': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'dial-draw': 'ease-out',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,400;9..144,500&amp;family=Inter:wght@400;500;600&amp;display=swap" rel="stylesheet">
+  <script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+  <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+  <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+</head>
+<body class="bg-canvas text-ink font-body antialiased selection:bg-sage-tint selection:text-ink">
+  <div id="root"></div>
+
+  <script type="text/babel">
+    const { useState } = React;
+
+    const Icon = ({ children, className = "w-4 h-4", ...props }) => (
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" className={className} aria-hidden="true" {...props}>
+        {children}
+      </svg>
+    );
+
+    const LayoutGridIcon = (p) => <Icon {...p}><rect width="7" height="7" x="3" y="3" rx="1" /><rect width="7" height="7" x="14" y="3" rx="1" /><rect width="7" height="7" x="14" y="14" rx="1" /><rect width="7" height="7" x="3" y="14" rx="1" /></Icon>;
+    const ArchiveIcon = (p) => <Icon {...p}><rect width="20" height="5" x="2" y="3" rx="1" /><path d="M4 8v11a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8" /><path d="M10 12h4" /></Icon>;
+    const UsersIcon = (p) => <Icon {...p}><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" /><circle cx="9" cy="7" r="4" /><path d="M22 21v-2a4 4 0 0 0-3-3.87" /><path d="M16 3.13a4 4 0 0 1 0 7.75" /></Icon>;
+    const SlidersHorizontalIcon = (p) => <Icon {...p}><line x1="21" x2="14" y1="4" y2="4" /><line x1="10" x2="3" y1="4" y2="4" /><line x1="21" x2="12" y1="12" y2="12" /><line x1="8" x2="3" y1="12" y2="12" /><line x1="21" x2="16" y1="20" y2="20" /><line x1="12" x2="3" y1="20" y2="20" /><line x1="14" x2="14" y1="2" y2="6" /><line x1="8" x2="8" y1="10" y2="14" /><line x1="16" x2="16" y1="18" y2="22" /></Icon>;
+    const ClockIcon = (p) => <Icon {...p}><circle cx="12" cy="12" r="10" /><polyline points="12 6 12 12 16 14" /></Icon>;
+    const BellIcon = (p) => <Icon {...p}><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9" /><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0" /></Icon>;
+    const ChevronDownIcon = (p) => <Icon {...p}><path d="m6 9 6 6 6-6" /></Icon>;
+    const CheckCircle2Icon = (p) => <Icon {...p}><circle cx="12" cy="12" r="10" /><path d="m9 12 2 2 4-4" /></Icon>;
+
+    const OpenDialMark = ({ size = 24 }) => (
+      <svg width={size} height={size} viewBox="0 0 28 28" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+        <path d="M 6.93 21.07 A 10 10 0 1 1 21.07 21.07" stroke="#172036" strokeWidth="1.75" strokeLinecap="round" />
+        <line x1="14" y1="2" x2="14" y2="4.5" stroke="#5F7F67" strokeWidth="1.5" strokeLinecap="round" />
+        <line x1="26" y1="14" x2="23.5" y2="14" stroke="#8A90A0" strokeWidth="1.25" strokeLinecap="round" />
+        <line x1="2" y1="14" x2="4.5" y2="14" stroke="#8A90A0" strokeWidth="1.25" strokeLinecap="round" />
+        <circle cx="14" cy="14" r="2" fill="#5F7F67" />
+      </svg>
+    );
+
+    const StatusPill = ({ tone = "sunken", icon: PillIcon, label }) => {
+      const toneStyles = { sage: "bg-sage-tint text-ink", amber: "bg-amber-tint text-ink", sunken: "bg-sunken text-ink-secondary" };
+      const iconColors = { sage: "text-sage-deep", amber: "text-amber", sunken: "text-ink-secondary" };
+      return (
+        <span role="status" data-component-id={`status-pill-${tone}`} data-component-type="badge" data-component-variant={tone} className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full font-label text-caption whitespace-nowrap ${toneStyles[tone]}`}>
+          {PillIcon && <PillIcon className={`w-3.5 h-3.5 shrink-0 ${iconColors[tone]}`} />}
+          <span data-design-text-token="caption">{label}</span>
+        </span>
+      );
+    };
+
+    const Sidebar = ({ activeNav, onSelectNav }) => {
+      const navItems = [
+        { id: "overview", label: "Overview", icon: LayoutGridIcon },
+        { id: "vault", label: "My Vault", icon: ArchiveIcon },
+        { id: "beneficiaries", label: "Beneficiaries", icon: UsersIcon },
+        { id: "recovery", label: "Recovery Settings", icon: SlidersHorizontalIcon },
+        { id: "activity", label: "Activity", icon: ClockIcon },
+      ];
+
+      return (
+        <aside aria-label="Primary navigation" className="w-[264px] shrink-0 min-h-screen bg-canvas border-r border-border flex flex-col justify-between fixed inset-y-0 left-0 z-20">
+          <div>
+            <div className="h-[80px] px-lg flex items-center gap-3 border-b border-border/60">
+              <OpenDialMark size={26} />
+              <span data-design-text-token="section-title" className="font-title text-section-title text-ink tracking-tight">Aevum</span>
+            </div>
+            <nav className="px-md py-lg flex flex-col gap-xs">
+              {navItems.map((item) => {
+                const NavIcon = item.icon;
+                const isActive = activeNav === item.id;
+                return (
+                  <button key={item.id} type="button" onClick={() => onSelectNav(item.id)} aria-current={isActive ? "page" : undefined} className={`relative w-full min-h-[44px] px-3.5 py-2.5 rounded-control flex items-center gap-3 font-label text-label transition-colors duration-state-change ease-state-change focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage ${isActive ? "bg-sage-tint text-ink" : "text-ink-secondary hover:text-ink hover:bg-sunken/70"}`}>
+                    {isActive && <span aria-hidden="true" className="absolute left-0 top-2 bottom-2 w-[2px] bg-sage rounded-full" />}
+                    <NavIcon className={`w-[18px] h-[18px] shrink-0 ${isActive ? "text-sage-deep" : "text-ink-secondary"}`} />
+                    <span data-design-text-token="label">{item.label}</span>
+                  </button>
+                );
+              })}
+            </nav>
+          </div>
+          <div className="p-lg border-t border-border">
+            <div className="flex items-start gap-2.5 mb-2.5">
+              <ClockIcon className="w-3.5 h-3.5 text-ink-secondary shrink-0 mt-1" />
+              <p data-design-text-token="caption" className="font-body text-caption text-ink-secondary leading-relaxed text-balance">Vault draft · Created 18 Aug 2026</p>
+            </div>
+            <div className="inline-flex items-center px-2.5 py-1 rounded-control bg-sunken border border-border">
+              <span data-design-text-token="caption" className="font-body text-caption text-ink-secondary">Protection: not yet enabled</span>
+            </div>
+          </div>
+        </aside>
+      );
+    };
+
+    const Topbar = ({ title }) => (
+      <header className="h-[80px] border-b border-border bg-canvas/95 sticky top-0 z-10 px-[56px] flex items-center justify-between">
+        <div className="max-w-[1080px] w-full mx-auto flex items-center justify-between">
+          <span data-design-text-token="section-title" className="font-title text-section-title text-ink">{title}</span>
+          <div className="flex items-center gap-md">
+            <button type="button" aria-label="Notifications (1 unread)" className="relative w-11 h-11 rounded-control inline-flex items-center justify-center text-ink-secondary hover:text-ink hover:bg-sunken transition-colors duration-state-change ease-state-change focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage">
+              <BellIcon className="w-5 h-5" />
+              <span aria-hidden="true" className="absolute top-2.5 right-2.5 w-2 h-2 rounded-full bg-amber ring-2 ring-canvas" />
+            </button>
+            <button type="button" className="min-h-[44px] pl-1.5 pr-2.5 py-1 rounded-control inline-flex items-center gap-2.5 hover:bg-sunken transition-colors duration-state-change ease-state-change focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage">
+              <span className="w-8 h-8 rounded-full bg-sunken border border-border flex items-center justify-center font-label text-caption text-ink">AM</span>
+              <span data-design-text-token="label" className="font-label text-label text-ink">Aarav Mehta</span>
+              <ChevronDownIcon className="w-4 h-4 text-ink-secondary" />
+            </button>
+          </div>
+        </div>
+      </header>
+    );
+
+    const RecoverySettingsApp = () => {
+      const [activeNav, setActiveNav] = useState("recovery");
+      const [intervalDays, setIntervalDays] = useState(30);
+      const [graceDays, setGraceDays] = useState(14);
+      const [checkedIn, setCheckedIn] = useState(false);
+
+      const hasChanges = intervalDays !== 30 || graceDays !== 14;
+
+      const recoverySteps = [
+        {
+          title: "Check-in missed",
+          detail: "Your scheduled 30-day continuity check-in passes without confirmation.",
+          planned: false,
+        },
+        {
+          title: "Grace period begins",
+          detail: "A 14-day waiting window starts and reminders are sent to you.",
+          planned: false,
+        },
+        {
+          title: "Meera may request access",
+          detail: "Your designated beneficiary can submit a recovery request.",
+          planned: true,
+        },
+        {
+          title: "Release after the grace period ends",
+          detail: "Shared assets become available to Meera if you have not checked in.",
+          planned: true,
+        },
+      ];
+
+      const safeguards = [
+        {
+          label: "Any check-in cancels an open request",
+          status: "Active",
+          tone: "sage",
+          icon: CheckCircle2Icon,
+        },
+        {
+          label: "You are notified at every stage",
+          status: "Active",
+          tone: "sage",
+          icon: CheckCircle2Icon,
+        },
+        {
+          label: "Cancelling needs a wallet confirmation",
+          status: "Planned",
+          tone: "sunken",
+          icon: ClockIcon,
+        },
+      ];
+
+      return (
+        <div className="min-h-screen bg-canvas flex">
+          <Sidebar activeNav={activeNav} onSelectNav={setActiveNav} />
+
+          <div className="flex-1 ml-[264px] min-w-0 flex flex-col">
+            <Topbar title="Recovery Settings" />
+
+            <main className="px-[56px] py-[56px]">
+              <div className="max-w-[800px] mx-auto flex flex-col gap-card">
+                {/* Page Header */}
+                <section className="pb-lg border-b border-border">
+                  <span data-design-text-token="caption" className="font-caption text-caption uppercase text-ink-secondary">
+                    Continuity schedule
+                  </span>
+                  <h1 data-design-text-token="h1" className="font-h1 text-h1 text-ink mt-2">
+                    Recovery Settings
+                  </h1>
+                </section>
+
+                {/* Card 1: Check-in interval */}
+                <article
+                  data-component-id="checkin-interval-card"
+                  data-component-type="card"
+                  data-component-variant="action"
+                  className="bg-surface border border-border rounded-card p-card shadow-[0_1px_2px_rgba(23,32,54,.04),0_12px_32px_-16px_rgba(23,32,54,.10)] flex flex-col gap-lg"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-4">
+                    <div>
+                      <h2 data-design-text-token="card-title" className="font-body text-card-title text-ink">
+                        Check-in interval
+                      </h2>
+                      <p data-design-text-token="body" className="font-body text-body text-ink-secondary mt-1">
+                        How often you confirm that everything is in order.
+                      </p>
+                    </div>
+
+                    <div className="inline-flex p-1 rounded-control bg-sunken border border-border" role="radiogroup" aria-label="Check-in interval">
+                      {[30, 60, 90].map((days) => {
+                        const isSelected = intervalDays === days;
+                        return (
+                          <button
+                            key={days}
+                            type="button"
+                            role="radio"
+                            aria-checked={isSelected}
+                            onClick={() => setIntervalDays(days)}
+                            className={`min-h-[36px] px-4 py-1.5 rounded-[8px] font-label text-label tabular-nums transition-colors duration-state-change ease-state-change focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage ${
+                              isSelected ? "bg-surface text-ink shadow-sm" : "text-ink-secondary hover:text-ink"
+                            }`}
+                          >
+                            <span data-design-text-token="label">{days} days</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  {/* Horizon-timeline motif */}
+                  <div className="pt-2">
+                    <div className="relative h-3 flex items-center">
+                      <div className="w-full h-px bg-border" />
+                      <span aria-hidden="true" className="absolute left-0 w-2.5 h-2.5 rounded-full bg-sage" />
+                      <span
+                        aria-hidden="true"
+                        style={{ left: checkedIn ? "0%" : "40%" }}
+                        className="absolute -translate-x-1/2 w-3 h-3 rounded-full bg-surface border-2 border-ink transition-all duration-state-change ease-state-change"
+                      />
+                      <span aria-hidden="true" className="absolute right-0 w-2.5 h-2.5 rounded-full bg-surface border border-ink-tertiary" />
+                    </div>
+
+                    <div className="relative mt-2.5 h-10">
+                      <div className="absolute left-0 top-0 text-left">
+                        <span data-design-text-token="caption" className="font-caption text-caption uppercase text-ink-secondary block whitespace-nowrap">
+                          Last check-in
+                        </span>
+                        <span data-design-text-token="label" className="font-label text-label text-ink tabular-nums block whitespace-nowrap">
+                          {checkedIn ? "Just now" : "24 Nov, 9:42 AM"}
+                        </span>
+                      </div>
+
+                      <div style={{ left: checkedIn ? "0%" : "40%" }} className="absolute top-0 -translate-x-1/2 text-center transition-all duration-state-change ease-state-change">
+                        <span data-design-text-token="caption" className="font-caption text-caption uppercase text-ink-secondary block whitespace-nowrap">
+                          Today
+                        </span>
+                        <span data-design-text-token="label" className="font-label text-label text-ink tabular-nums block whitespace-nowrap">
+                          6 Dec
+                        </span>
+                      </div>
+
+                      <div className="absolute right-0 top-0 text-right">
+                        <span data-design-text-token="caption" className="font-caption text-caption uppercase text-ink-secondary block whitespace-nowrap">
+                          Next due
+                        </span>
+                        <span data-design-text-token="label" className="font-label text-label text-ink tabular-nums block whitespace-nowrap">
+                          {checkedIn ? "5 Jan" : "24 Dec"}
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+
+                  <footer className="pt-4 border-t border-border flex items-center justify-between gap-4">
+                    <StatusPill
+                      tone="sage"
+                      icon={CheckCircle2Icon}
+                      label={checkedIn ? "Check-in recorded" : "On schedule"}
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setCheckedIn(true)}
+                      data-component-id="button-secondary"
+                      data-component-type="button"
+                      data-component-variant="secondary"
+                      className="min-h-[44px] px-5 py-2.5 rounded-control border border-ink text-ink bg-surface font-label text-label hover:bg-sunken transition-colors duration-state-change ease-state-change focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage"
+                    >
+                      <span data-design-text-token="label">{checkedIn ? "Check-in recorded" : "I'm still here"}</span>
+                    </button>
+                  </footer>
+                </article>
+
+                {/* Card 2: Grace period */}
+                <article
+                  data-component-id="grace-period-card"
+                  data-component-type="card"
+                  data-component-variant="elevated"
+                  className="bg-surface border border-border rounded-card p-card shadow-[0_1px_2px_rgba(23,32,54,.04),0_12px_32px_-16px_rgba(23,32,54,.10)] flex flex-col gap-md"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-4">
+                    <h2 data-design-text-token="card-title" className="font-body text-card-title text-ink">
+                      Grace period
+                    </h2>
+
+                    <div className="inline-flex p-1 rounded-control bg-sunken border border-border" role="radiogroup" aria-label="Grace period">
+                      {[7, 14, 30].map((days) => {
+                        const isSelected = graceDays === days;
+                        return (
+                          <button
+                            key={days}
+                            type="button"
+                            role="radio"
+                            aria-checked={isSelected}
+                            onClick={() => setGraceDays(days)}
+                            className={`min-h-[36px] px-4 py-1.5 rounded-[8px] font-label text-label tabular-nums transition-colors duration-state-change ease-state-change focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage ${
+                              isSelected ? "bg-surface text-ink shadow-sm" : "text-ink-secondary hover:text-ink"
+                            }`}
+                          >
+                            <span data-design-text-token="label">{days} days</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  <p data-design-text-token="body" className="font-body text-body text-ink-secondary text-pretty">
+                    If a continuity check-in is missed, this waiting window gives you time to respond before anything shared is released.
+                  </p>
+                </article>
+
+                {/* Card 3: How recovery works (vertical 4-step timeline) */}
+                <article
+                  data-component-id="how-recovery-works-card"
+                  data-component-type="card"
+                  data-component-variant="elevated"
+                  className="bg-surface border border-border rounded-card p-card shadow-[0_1px_2px_rgba(23,32,54,.04),0_12px_32px_-16px_rgba(23,32,54,.10)] flex flex-col gap-lg"
+                >
+                  <h2 data-design-text-token="card-title" className="font-body text-card-title text-ink">
+                    How recovery works
+                  </h2>
+
+                  <ol className="relative flex flex-col gap-lg">
+                    {recoverySteps.map((step, idx) => (
+                      <li key={step.title} className="relative flex items-start gap-4">
+                        {/* Vertical connector line */}
+                        {idx < recoverySteps.length - 1 && (
+                          <span aria-hidden="true" className="absolute left-[11px] top-6 bottom-[-24px] w-px bg-border" />
+                        )}
+                        <span
+                          aria-hidden="true"
+                          className={`mt-1 w-6 h-6 rounded-full border flex items-center justify-center shrink-0 font-caption text-caption tabular-nums ${
+                            step.planned
+                              ? "bg-sunken border-border text-ink-secondary"
+                              : "bg-sage-tint border-sage/50 text-ink"
+                          }`}
+                        >
+                          {idx + 1}
+                        </span>
+                        <div className="flex-1 flex flex-wrap items-start justify-between gap-2">
+                          <div>
+                            <p data-design-text-token="body-medium" className="font-body text-body-medium text-ink">
+                              {step.title}
+                            </p>
+                            <p data-design-text-token="body" className="font-body text-body text-ink-secondary mt-0.5 text-pretty">
+                              {step.detail}
+                            </p>
+                          </div>
+                          {step.planned && <StatusPill tone="sunken" label="Planned" />}
+                        </div>
+                      </li>
+                    ))}
+                  </ol>
+                </article>
+
+                {/* Card 4: Owner cancellation safeguards */}
+                <article
+                  data-component-id="safeguards-card"
+                  data-component-type="card"
+                  data-component-variant="elevated"
+                  className="bg-surface border border-border rounded-card p-card shadow-[0_1px_2px_rgba(23,32,54,.04),0_12px_32px_-16px_rgba(23,32,54,.10)] flex flex-col gap-md"
+                >
+                  <h2 data-design-text-token="card-title" className="font-body text-card-title text-ink">
+                    Owner cancellation safeguards
+                  </h2>
+
+                  <ul className="divide-y divide-border/70">
+                    {safeguards.map((item) => (
+                      <li key={item.label} className="py-3.5 first:pt-1 last:pb-0 flex items-center justify-between gap-4">
+                        <span data-design-text-token="body" className="font-body text-body text-ink">
+                          {item.label}
+                        </span>
+                        <StatusPill tone={item.tone} icon={item.icon} label={item.status} />
+                      </li>
+                    ))}
+                  </ul>
+                </article>
+
+                {/* Footer: Save changes (disabled until something changes) */}
+                <div className="pt-2 flex items-center justify-end">
+                  <button
+                    type="button"
+                    disabled={!hasChanges}
+                    data-component-id="button-primary"
+                    data-component-type="button"
+                    data-component-variant="primary"
+                    className="min-h-[44px] px-5 py-2.5 rounded-control bg-ink text-surface font-label text-label hover:bg-ink/90 transition-colors duration-state-change ease-state-change focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage focus-visible:ring-offset-2 focus-visible:ring-offset-canvas disabled:bg-sunken disabled:text-ink-secondary disabled:border disabled:border-border disabled:cursor-not-allowed"
+                  >
+                    <span data-design-text-token="label">Save changes</span>
+                  </button>
+                </div>
+              </div>
+            </main>
+          </div>
+        </div>
+      );
+    };
+
+    const root = ReactDOM.createRoot(document.getElementById("root"));
+    root.render(<RecoverySettingsApp />);
+  </script>
+
+
+</body></html>

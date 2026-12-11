@@ -1,0 +1,397 @@
+<!DOCTYPE html><html lang="en"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Aevum — Activity</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'canvas': '#FAF6EF',
+        'surface': '#FFFDF9',
+        'sunken': '#F3EEE4',
+        'border': '#E9E2D4',
+        'ink': '#172036',
+        'ink-secondary': '#4A5468',
+        'ink-tertiary': '#8A90A0',
+        'sage': '#7E9C84',
+        'sage-deep': '#5F7F67',
+        'sage-tint': '#E6EEE7',
+        'amber': '#C79A3B',
+        'amber-tint': '#F6EBD0',
+        'clay': '#B5654F',
+      },
+      borderRadius: {
+        'control': '10px',
+        'card': '16px',
+        'full': '9999px',
+      },
+      spacing: {
+        'xs': '4px',
+        'sm': '8px',
+        'md': '16px',
+        'lg': '24px',
+        'card': '32px',
+        'section': '56px',
+      },
+      fontFamily: {
+        'display': ['"Fraunces"', 'sans-serif'],
+        'h1': ['"Fraunces"', 'sans-serif'],
+        'title': ['"Fraunces"', 'sans-serif'],
+        'body': ['"Inter"', 'sans-serif'],
+        'label': ['"Inter"', 'sans-serif'],
+        'caption': ['"Inter"', 'sans-serif'],
+      },
+      fontSize: {
+        'display-numeral': ['56px', { lineHeight: '64px', letterSpacing: '-0.02em', fontWeight: '400' }],
+        'display-numeral-mobile': ['32px', { lineHeight: '40px', letterSpacing: '-0.01em', fontWeight: '400' }],
+        'h1': ['44px', { lineHeight: '52px', letterSpacing: '-0.02em', fontWeight: '400' }],
+        'h1-mobile': ['32px', { lineHeight: '40px', letterSpacing: '-0.01em', fontWeight: '400' }],
+        'section-title': ['22px', { lineHeight: '30px', letterSpacing: '-0.01em', fontWeight: '500' }],
+        'card-title': ['17px', { lineHeight: '24px', letterSpacing: '0em', fontWeight: '500' }],
+        'body': ['15px', { lineHeight: '24px', letterSpacing: '0em', fontWeight: '400' }],
+        'body-medium': ['15px', { lineHeight: '24px', letterSpacing: '0em', fontWeight: '500' }],
+        'label': ['14px', { lineHeight: '20px', letterSpacing: '0em', fontWeight: '500' }],
+        'caption': ['12px', { lineHeight: '16px', letterSpacing: '0.08em', fontWeight: '500' }],
+      },
+      transitionDuration: {
+        'state-change': '150ms',
+        'dial-draw': '1200ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'dial-draw': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'dial-draw': 'ease-out',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,400;9..144,500&amp;family=Inter:wght@400;500;600&amp;display=swap" rel="stylesheet">
+  <script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+  <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+  <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+</head>
+<body class="bg-canvas text-ink font-body antialiased selection:bg-sage-tint selection:text-ink">
+  <div id="root"></div>
+
+  <script type="text/babel">
+    const { useState, useMemo } = React;
+
+    const Icon = ({ children, className = "w-4 h-4", ...props }) => (
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" className={className} aria-hidden="true" {...props}>
+        {children}
+      </svg>
+    );
+
+    const LayoutGridIcon = (p) => <Icon {...p}><rect width="7" height="7" x="3" y="3" rx="1" /><rect width="7" height="7" x="14" y="3" rx="1" /><rect width="7" height="7" x="14" y="14" rx="1" /><rect width="7" height="7" x="3" y="14" rx="1" /></Icon>;
+    const ArchiveIcon = (p) => <Icon {...p}><rect width="20" height="5" x="2" y="3" rx="1" /><path d="M4 8v11a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8" /><path d="M10 12h4" /></Icon>;
+    const UsersIcon = (p) => <Icon {...p}><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" /><circle cx="9" cy="7" r="4" /><path d="M22 21v-2a4 4 0 0 0-3-3.87" /><path d="M16 3.13a4 4 0 0 1 0 7.75" /></Icon>;
+    const SlidersHorizontalIcon = (p) => <Icon {...p}><line x1="21" x2="14" y1="4" y2="4" /><line x1="10" x2="3" y1="4" y2="4" /><line x1="21" x2="12" y1="12" y2="12" /><line x1="8" x2="3" y1="12" y2="12" /><line x1="21" x2="16" y1="20" y2="20" /><line x1="12" x2="3" y1="20" y2="20" /><line x1="14" x2="14" y1="2" y2="6" /><line x1="8" x2="8" y1="10" y2="14" /><line x1="16" x2="16" y1="18" y2="22" /></Icon>;
+    const ClockIcon = (p) => <Icon {...p}><circle cx="12" cy="12" r="10" /><polyline points="12 6 12 12 16 14" /></Icon>;
+    const BellIcon = (p) => <Icon {...p}><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9" /><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0" /></Icon>;
+    const ChevronDownIcon = (p) => <Icon {...p}><path d="m6 9 6 6 6-6" /></Icon>;
+    const CheckCircle2Icon = (p) => <Icon {...p}><circle cx="12" cy="12" r="10" /><path d="m9 12 2 2 4-4" /></Icon>;
+    const FileTextIcon = (p) => <Icon {...p}><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z" /><path d="M14 2v4a2 2 0 0 0 2 2h4" /><path d="M10 9H8" /><path d="M16 13H8" /><path d="M16 17H8" /></Icon>;
+    const MailIcon = (p) => <Icon {...p}><rect width="20" height="16" x="2" y="4" rx="2" /><path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7" /></Icon>;
+    const PlusIcon = (p) => <Icon {...p}><path d="M5 12h14" /><path d="M12 5v14" /></Icon>;
+    const PencilIcon = (p) => <Icon {...p}><path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z" /></Icon>;
+
+    const OpenDialMark = ({ size = 24 }) => (
+      <svg width={size} height={size} viewBox="0 0 28 28" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+        <path d="M 6.93 21.07 A 10 10 0 1 1 21.07 21.07" stroke="#172036" strokeWidth="1.75" strokeLinecap="round" />
+        <line x1="14" y1="2" x2="14" y2="4.5" stroke="#5F7F67" strokeWidth="1.5" strokeLinecap="round" />
+        <line x1="26" y1="14" x2="23.5" y2="14" stroke="#8A90A0" strokeWidth="1.25" strokeLinecap="round" />
+        <line x1="2" y1="14" x2="4.5" y2="14" stroke="#8A90A0" strokeWidth="1.25" strokeLinecap="round" />
+        <circle cx="14" cy="14" r="2" fill="#5F7F67" />
+      </svg>
+    );
+
+    const StatusPill = ({ tone = "sunken", icon: PillIcon, label }) => {
+      const toneStyles = { sage: "bg-sage-tint text-ink", amber: "bg-amber-tint text-ink", sunken: "bg-sunken text-ink-secondary" };
+      const iconColors = { sage: "text-sage-deep", amber: "text-amber", sunken: "text-ink-secondary" };
+      return (
+        <span role="status" data-component-id={`status-pill-${tone}`} data-component-type="badge" data-component-variant={tone} className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full font-label text-caption whitespace-nowrap ${toneStyles[tone]}`}>
+          {PillIcon && <PillIcon className={`w-3.5 h-3.5 shrink-0 ${iconColors[tone]}`} />}
+          <span data-design-text-token="caption">{label}</span>
+        </span>
+      );
+    };
+
+    const Sidebar = ({ activeNav, onSelectNav }) => {
+      const navItems = [
+        { id: "overview", label: "Overview", icon: LayoutGridIcon },
+        { id: "vault", label: "My Vault", icon: ArchiveIcon },
+        { id: "beneficiaries", label: "Beneficiaries", icon: UsersIcon },
+        { id: "recovery", label: "Recovery Settings", icon: SlidersHorizontalIcon },
+        { id: "activity", label: "Activity", icon: ClockIcon },
+      ];
+
+      return (
+        <aside aria-label="Primary navigation" className="w-[264px] shrink-0 min-h-screen bg-canvas border-r border-border flex flex-col justify-between fixed inset-y-0 left-0 z-20">
+          <div>
+            <div className="h-[80px] px-lg flex items-center gap-3 border-b border-border/60">
+              <OpenDialMark size={26} />
+              <span data-design-text-token="section-title" className="font-title text-section-title text-ink tracking-tight">Aevum</span>
+            </div>
+            <nav className="px-md py-lg flex flex-col gap-xs">
+              {navItems.map((item) => {
+                const NavIcon = item.icon;
+                const isActive = activeNav === item.id;
+                return (
+                  <button key={item.id} type="button" onClick={() => onSelectNav(item.id)} aria-current={isActive ? "page" : undefined} className={`relative w-full min-h-[44px] px-3.5 py-2.5 rounded-control flex items-center gap-3 font-label text-label transition-colors duration-state-change ease-state-change focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage ${isActive ? "bg-sage-tint text-ink" : "text-ink-secondary hover:text-ink hover:bg-sunken/70"}`}>
+                    {isActive && <span aria-hidden="true" className="absolute left-0 top-2 bottom-2 w-[2px] bg-sage rounded-full" />}
+                    <NavIcon className={`w-[18px] h-[18px] shrink-0 ${isActive ? "text-sage-deep" : "text-ink-secondary"}`} />
+                    <span data-design-text-token="label">{item.label}</span>
+                  </button>
+                );
+              })}
+            </nav>
+          </div>
+          <div className="p-lg border-t border-border">
+            <div className="flex items-start gap-2.5 mb-2.5">
+              <ClockIcon className="w-3.5 h-3.5 text-ink-secondary shrink-0 mt-1" />
+              <p data-design-text-token="caption" className="font-body text-caption text-ink-secondary leading-relaxed text-balance">Vault draft · Created 18 Aug 2026</p>
+            </div>
+            <div className="inline-flex items-center px-2.5 py-1 rounded-control bg-sunken border border-border">
+              <span data-design-text-token="caption" className="font-body text-caption text-ink-secondary">Protection: not yet enabled</span>
+            </div>
+          </div>
+        </aside>
+      );
+    };
+
+    const Topbar = ({ title }) => (
+      <header className="h-[80px] border-b border-border bg-canvas/95 sticky top-0 z-10 px-[56px] flex items-center justify-between">
+        <div className="max-w-[1080px] w-full mx-auto flex items-center justify-between">
+          <span data-design-text-token="section-title" className="font-title text-section-title text-ink">{title}</span>
+          <div className="flex items-center gap-md">
+            <button type="button" aria-label="Notifications (1 unread)" className="relative w-11 h-11 rounded-control inline-flex items-center justify-center text-ink-secondary hover:text-ink hover:bg-sunken transition-colors duration-state-change ease-state-change focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage">
+              <BellIcon className="w-5 h-5" />
+              <span aria-hidden="true" className="absolute top-2.5 right-2.5 w-2 h-2 rounded-full bg-amber ring-2 ring-canvas" />
+            </button>
+            <button type="button" className="min-h-[44px] pl-1.5 pr-2.5 py-1 rounded-control inline-flex items-center gap-2.5 hover:bg-sunken transition-colors duration-state-change ease-state-change focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage">
+              <span className="w-8 h-8 rounded-full bg-sunken border border-border flex items-center justify-center font-label text-caption text-ink">AM</span>
+              <span data-design-text-token="label" className="font-label text-label text-ink">Aarav Mehta</span>
+              <ChevronDownIcon className="w-4 h-4 text-ink-secondary" />
+            </button>
+          </div>
+        </div>
+      </header>
+    );
+
+    const EVENTS = [
+      { id: "e1", date: "3 Dec", title: "Asset updated", detail: "Primary savings account", time: "4:15 PM", category: "Vault changes", icon: PencilIcon, tile: "bg-sunken text-ink" },
+      { id: "e2", date: "1 Dec", title: "Asset added", detail: "Family medical directive", time: "11:20 AM", category: "Vault changes", icon: PlusIcon, tile: "bg-sunken text-ink" },
+      { id: "e3", date: "29 Nov", title: "Invitation sent to Meera", detail: "Email sent to meera.mehta@gmail.com", time: "3:08 PM", category: "Vault changes", icon: MailIcon, tile: "bg-amber-tint text-amber", pill: { tone: "amber", label: "Invitation sent", icon: ClockIcon } },
+      { id: "e4", date: "24 Nov", title: "Check-in recorded", detail: "Confirmed 30-day continuity schedule", time: "9:42 AM", category: "Check-ins", icon: CheckCircle2Icon, tile: "bg-sage-tint text-sage-deep", pill: { tone: "sage", label: "Check-in recorded", icon: CheckCircle2Icon } },
+      { id: "e5", date: "12 Nov", title: "Will shared with Meera", detail: "Added to Meera's recovery access", time: "6:30 PM", category: "Vault changes", icon: UsersIcon, tile: "bg-sunken text-ink" },
+      { id: "e6", date: "25 Oct", title: "Check-in recorded", detail: "Confirmed 30-day continuity schedule", time: "9:15 AM", category: "Check-ins", icon: CheckCircle2Icon, tile: "bg-sage-tint text-sage-deep" },
+      { id: "e7", date: "25 Sep", title: "Check-in recorded", detail: "Confirmed 30-day continuity schedule", time: "10:04 AM", category: "Check-ins", icon: CheckCircle2Icon, tile: "bg-sage-tint text-sage-deep" },
+      { id: "e8", date: "26 Aug", title: "Check-in recorded", detail: "First continuity check-in completed", time: "8:50 AM", category: "Check-ins", icon: CheckCircle2Icon, tile: "bg-sage-tint text-sage-deep" },
+      { id: "e9", date: "18 Aug", title: "Vault created", detail: "Aarav Mehta initialized Aevum vault", time: "2:10 PM", category: "Vault changes", icon: ArchiveIcon, tile: "bg-sunken text-ink" },
+    ];
+
+    const CHECKIN_HISTORY = [
+      { date: "24 Nov", time: "9:42 AM", note: "Most recent" },
+      { date: "25 Oct", time: "9:15 AM", gap: "30 days" },
+      { date: "25 Sep", time: "10:04 AM", gap: "30 days" },
+      { date: "26 Aug", time: "8:50 AM", gap: "30 days" },
+    ];
+
+    const ActivityApp = () => {
+      const [activeNav, setActiveNav] = useState("activity");
+      const [activeFilter, setActiveFilter] = useState("All");
+      const [dateRange, setDateRange] = useState("all");
+
+      const filters = ["All", "Check-ins", "Vault changes", "Recovery"];
+
+      const filteredEvents = useMemo(() => {
+        if (activeFilter === "All") return EVENTS;
+        if (activeFilter === "Recovery") return [];
+        return EVENTS.filter((e) => e.category === activeFilter);
+      }, [activeFilter]);
+
+      return (
+        <div className="min-h-screen bg-canvas flex">
+          <Sidebar activeNav={activeNav} onSelectNav={setActiveNav} />
+
+          <div className="flex-1 ml-[264px] min-w-0 flex flex-col">
+            <Topbar title="Activity" />
+
+            <main className="px-[56px] py-[56px]">
+              <div className="max-w-[1080px] mx-auto flex flex-col gap-lg">
+                {/* Header */}
+                <section className="pb-lg border-b border-border">
+                  <span data-design-text-token="caption" className="font-caption text-caption uppercase text-ink-secondary">
+                    Audit log
+                  </span>
+                  <h1 data-design-text-token="h1" className="font-h1 text-h1 text-ink mt-2">
+                    Activity
+                  </h1>
+                </section>
+
+                {/* Filter Chips + Date-Range Select */}
+                <section className="flex flex-wrap items-center justify-between gap-md">
+                  <div className="flex flex-wrap items-center gap-sm" role="tablist" aria-label="Activity filter">
+                    {filters.map((f) => {
+                      const isActive = activeFilter === f;
+                      return (
+                        <button
+                          key={f}
+                          type="button"
+                          role="tab"
+                          aria-selected={isActive}
+                          onClick={() => setActiveFilter(f)}
+                          className={`min-h-[44px] px-4 py-2 rounded-control font-label text-label border transition-colors duration-state-change ease-state-change focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage whitespace-nowrap ${
+                            isActive
+                              ? "bg-sage-tint border-sage/40 text-ink"
+                              : "bg-surface border-border text-ink-secondary hover:text-ink hover:bg-sunken/60"
+                          }`}
+                        >
+                          <span data-design-text-token="label">{f}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  <div>
+                    <label htmlFor="date-range" className="sr-only">Date range</label>
+                    <select
+                      id="date-range"
+                      value={dateRange}
+                      onChange={(e) => setDateRange(e.target.value)}
+                      className="min-h-[44px] px-3.5 py-2 pr-9 rounded-control bg-surface border border-border font-label text-label text-ink focus:outline-none focus:border-sage focus:ring-2 focus:ring-sage/30"
+                    >
+                      <option value="all">All time (since 18 Aug)</option>
+                      <option value="30">Last 30 days</option>
+                      <option value="90">Last 90 days</option>
+                    </select>
+                  </div>
+                </section>
+
+                {/* 8 + 4 Columns */}
+                <section className="grid grid-cols-12 gap-card items-start">
+                  {/* Left: Events Grouped by Date (8 cols) */}
+                  <div
+                    data-component-id="activity-list-card"
+                    data-component-type="card"
+                    data-component-variant="elevated"
+                    className="col-span-8 bg-surface border border-border rounded-card p-card shadow-[0_1px_2px_rgba(23,32,54,.04),0_12px_32px_-16px_rgba(23,32,54,.10)]"
+                  >
+                    {filteredEvents.length === 0 ? (
+                      <div className="py-12 flex flex-col items-center text-center gap-3">
+                        <span className="w-11 h-11 rounded-full bg-sunken flex items-center justify-center text-ink-secondary">
+                          <ClockIcon className="w-5 h-5" />
+                        </span>
+                        <p data-design-text-token="body-medium" className="font-body text-body-medium text-ink">
+                          No recovery events.
+                        </p>
+                        <p data-design-text-token="body" className="font-body text-body text-ink-secondary max-w-sm text-pretty">
+                          Requests, cancellations and releases will appear here.
+                        </p>
+                      </div>
+                    ) : (
+                      <div className="flex flex-col divide-y divide-border/70">
+                        {filteredEvents.map((ev) => {
+                          const EvIcon = ev.icon;
+                          return (
+                            <div key={ev.id} className="py-4 first:pt-0 last:pb-0 flex items-center justify-between gap-4">
+                              <div className="flex items-center gap-4 min-w-0">
+                                <span className={`w-10 h-10 rounded-control flex items-center justify-center shrink-0 ${ev.tile}`}>
+                                  <EvIcon className="w-[18px] h-[18px]" />
+                                </span>
+                                <div className="min-w-0">
+                                  <div className="flex flex-wrap items-center gap-2.5">
+                                    <p data-design-text-token="body-medium" className="font-body text-body-medium text-ink">
+                                      {ev.title}
+                                    </p>
+                                    {ev.pill && (
+                                      <StatusPill tone={ev.pill.tone} icon={ev.pill.icon} label={ev.pill.label} />
+                                    )}
+                                  </div>
+                                  <p data-design-text-token="body" className="font-body text-label text-ink-secondary mt-0.5">
+                                    {ev.detail}
+                                  </p>
+                                </div>
+                              </div>
+
+                              <div className="text-right shrink-0">
+                                <span data-design-text-token="caption" className="font-caption text-caption uppercase text-ink-secondary block tabular-nums">
+                                  {ev.date}
+                                </span>
+                                <span data-design-text-token="label" className="font-label text-label text-ink-secondary tabular-nums">
+                                  {ev.time}
+                                </span>
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Right: Check-in History (4 cols) */}
+                  <aside
+                    aria-label="Check-in history"
+                    data-component-id="checkin-history-card"
+                    data-component-type="card"
+                    data-component-variant="elevated"
+                    className="col-span-4 bg-surface border border-border rounded-card p-card shadow-[0_1px_2px_rgba(23,32,54,.04),0_12px_32px_-16px_rgba(23,32,54,.10)] flex flex-col gap-lg"
+                  >
+                    <div>
+                      <h2 data-design-text-token="card-title" className="font-body text-card-title text-ink">
+                        Check-in history
+                      </h2>
+                      <p data-design-text-token="caption" className="font-caption text-caption uppercase text-ink-secondary mt-1">
+                        Last 4 check-ins
+                      </p>
+                    </div>
+
+                    <ol className="flex flex-col">
+                      {CHECKIN_HISTORY.map((item, idx) => (
+                        <li key={item.date} className="relative">
+                          {item.gap && (
+                            <div className="flex items-center gap-3 py-2 pl-1.5">
+                              <span aria-hidden="true" className="w-px h-5 bg-border ml-[3px]" />
+                              <span data-design-text-token="caption" className="font-caption text-caption uppercase text-ink-secondary tabular-nums">
+                                {item.gap}
+                              </span>
+                            </div>
+                          )}
+                          <div className="flex items-center justify-between gap-3 py-1">
+                            <div className="flex items-center gap-3">
+                              <span aria-hidden="true" className="w-2.5 h-2.5 rounded-full bg-sage shrink-0" />
+                              <span data-design-text-token="body-medium" className="font-body text-body-medium text-ink tabular-nums">
+                                {item.date}
+                              </span>
+                            </div>
+                            <span data-design-text-token="caption" className="font-caption text-caption text-ink-secondary tabular-nums">
+                              {item.time}
+                            </span>
+                          </div>
+                        </li>
+                      ))}
+                    </ol>
+                  </aside>
+                </section>
+              </div>
+            </main>
+          </div>
+        </div>
+      );
+    };
+
+    const root = ReactDOM.createRoot(document.getElementById("root"));
+    root.render(<ActivityApp />);
+  </script>
+
+
+</body></html>

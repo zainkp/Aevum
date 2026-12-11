@@ -1,0 +1,23 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@keyframes dialDraw {
+  from {
+    stroke-dasharray: 0 var(--circumference, 490);
+  }
+  to {
+    stroke-dasharray: var(--filled-arc, 265) var(--circumference, 490);
+  }
+}
+
+.animate-dial-draw {
+  animation: dialDraw 1200ms ease-out forwards;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-dial-draw {
+    animation: none;
+    stroke-dasharray: var(--filled-arc, 265) var(--circumference, 490);
+  }
+}

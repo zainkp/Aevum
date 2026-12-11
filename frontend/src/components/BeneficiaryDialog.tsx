@@ -1,0 +1,187 @@
+import { X } from 'lucide-react';
+import { useEffect, useState, type FormEvent } from 'react';
+import type { Beneficiary } from '../types/aevum';
+
+interface BeneficiaryDialogProps {
+  open: boolean;
+  initialData?: Beneficiary | null;
+  onClose: () => void;
+  onSave: (data: {
+    name: string;
+    relationship: string;
+    email: string;
+    personalNote?: string;
+  }) => void;
+}
+
+const RELATIONSHIPS = [
+  'Mother',
+  'Father',
+  'Spouse / Partner',
+  'Sibling',
+  'Child',
+  'Trusted friend',
+];
+
+export function BeneficiaryDialog({
+  open,
+  initialData,
+  onClose,
+  onSave,
+}: BeneficiaryDialogProps) {
+  const [fullName, setFullName] = useState(initialData?.name ?? '');
+  const [relationship, setRelationship] = useState(initialData?.relationship ?? 'Mother');
+  const [email, setEmail] = useState(initialData?.email ?? '');
+  const [note, setNote] = useState(initialData?.personalNote ?? '');
+  const [acknowledged, setAcknowledged] = useState(Boolean(initialData));
+
+  useEffect(() => {
+    if (open) {
+      setFullName(initialData?.name ?? '');
+      setRelationship(initialData?.relationship ?? 'Mother');
+      setEmail(initialData?.email ?? '');
+      setNote(initialData?.personalNote ?? '');
+      setAcknowledged(Boolean(initialData));
+    }
+  }, [open, initialData]);
+
+  if (!open) return null;
+
+  const firstName = fullName.trim().split(/\s+/)[0] || 'your beneficiary';
+  const canSubmit = fullName.trim().length > 0 && email.trim().length > 0 && acknowledged;
+
+  const handleSubmit = (e: FormEvent) => {
+    e.preventDefault();
+    if (!canSubmit) return;
+    onSave({
+      name: fullName,
+      relationship,
+      email,
+      personalNote: note,
+    });
+    onClose();
+  };
+
+  return (
+    <div className="fixed inset-0 z-50 bg-ink/30 flex items-center justify-center p-4 sm:p-lg">
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="beneficiary-dialog-title"
+        className="w-full max-w-[540px] bg-surface border border-border rounded-card p-6 sm:p-card shadow-card flex flex-col gap-lg max-h-[90vh] overflow-y-auto"
+      >
+        <div className="flex items-center justify-between gap-4">
+          <h2
+            id="beneficiary-dialog-title"
+            className="font-title text-section-title text-ink"
+          >
+            {initialData ? 'Edit beneficiary' : 'Add beneficiary'}
+          </h2>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close dialog"
+            className="w-11 h-11 -mr-2 rounded-control inline-flex items-center justify-center text-ink-secondary hover:text-ink hover:bg-sunken transition-colors duration-state-change ease-state-change focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage"
+          >
+            <X className="w-4 h-4" strokeWidth={1.75} />
+          </button>
+        </div>
+
+        <form onSubmit={handleSubmit} className="flex flex-col gap-md">
+          <div className="flex flex-col gap-sm">
+            <label htmlFor="ben-name" className="font-label text-label text-ink">
+              Full name
+            </label>
+            <input
+              id="ben-name"
+              type="text"
+              required
+              value={fullName}
+              onChange={(e) => setFullName(e.target.value)}
+              placeholder="e.g. Meera Mehta"
+              className="w-full min-h-[44px] px-3.5 py-2.5 rounded-control bg-surface border border-border font-body text-body text-ink placeholder:text-ink-tertiary focus:outline-none focus:border-sage focus:ring-2 focus:ring-sage/30"
+            />
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-md">
+            <div className="flex flex-col gap-sm">
+              <label htmlFor="ben-rel" className="font-label text-label text-ink">
+                Relationship
+              </label>
+              <select
+                id="ben-rel"
+                value={relationship}
+                onChange={(e) => setRelationship(e.target.value)}
+                className="w-full min-h-[44px] px-3.5 py-2.5 rounded-control bg-surface border border-border font-body text-body text-ink focus:outline-none focus:border-sage focus:ring-2 focus:ring-sage/30"
+              >
+                {RELATIONSHIPS.map((rel) => (
+                  <option key={rel} value={rel}>
+                    {rel}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="flex flex-col gap-sm">
+              <label htmlFor="ben-email" className="font-label text-label text-ink">
+                Email
+              </label>
+              <input
+                id="ben-email"
+                type="email"
+                required
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                placeholder="name@example.com"
+                className="w-full min-h-[44px] px-3.5 py-2.5 rounded-control bg-surface border border-border font-body text-body text-ink placeholder:text-ink-tertiary focus:outline-none focus:border-sage focus:ring-2 focus:ring-sage/30"
+              />
+            </div>
+          </div>
+
+          <div className="flex flex-col gap-sm">
+            <label htmlFor="ben-note" className="font-label text-label text-ink">
+              Personal note (optional)
+            </label>
+            <textarea
+              id="ben-note"
+              rows={3}
+              value={note}
+              onChange={(e) => setNote(e.target.value)}
+              placeholder="Add a brief note to include in the invitation email."
+              className="w-full px-3.5 py-2.5 rounded-control bg-surface border border-border font-body text-body text-ink placeholder:text-ink-tertiary focus:outline-none focus:border-sage focus:ring-2 focus:ring-sage/30 resize-none"
+            />
+          </div>
+
+          <label className="flex items-start gap-3 pt-2 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={acknowledged}
+              onChange={(e) => setAcknowledged(e.target.checked)}
+              className="mt-1 h-4 w-4 rounded border-border text-sage-deep focus:ring-sage"
+            />
+            <span className="font-body text-body text-ink-secondary">
+              I understand {firstName} can only access shared assets after a recovery
+            </span>
+          </label>
+
+          <div className="pt-4 border-t border-border flex items-center justify-end gap-md">
+            <button
+              type="button"
+              onClick={onClose}
+              className="min-h-[44px] px-3 py-2 rounded-control font-label text-label text-ink-secondary hover:text-ink transition-colors duration-state-change ease-state-change focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              disabled={!canSubmit}
+              className="min-h-[44px] px-5 py-2.5 rounded-control bg-ink text-surface font-label text-label hover:bg-ink/90 transition-colors duration-state-change ease-state-change focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage focus-visible:ring-offset-2 focus-visible:ring-offset-surface disabled:bg-sunken disabled:text-ink-secondary disabled:border disabled:border-border disabled:cursor-not-allowed"
+            >
+              {initialData ? 'Save changes' : 'Send invitation'}
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+  );
+}
