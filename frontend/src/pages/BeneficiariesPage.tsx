@@ -1,11 +1,15 @@
+import { ethers } from 'ethers';
 import {
+  AlertCircle,
   ArrowUpRight,
   CheckCircle2,
   ChevronRight,
   Clock,
   EyeOff,
   Mail,
+  RefreshCw,
   Trash2,
+  Wallet,
 } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
@@ -13,6 +17,8 @@ import { AppShell } from '../components/AppShell';
 import { BeneficiaryDialog } from '../components/BeneficiaryDialog';
 import { StatusPill } from '../components/StatusPill';
 import { useVault } from '../context/VaultContext';
+import { useWallet } from '../context/WalletContext';
+import { formatShortAddress } from '../services/walletService';
 
 const RELATIONSHIPS = [
   'Mother',
@@ -28,10 +34,17 @@ export function BeneficiariesPage() {
     assets,
     beneficiary,
     invitationResent,
+    onChainVaultId,
+    isOnChainBusy,
+    onChainError,
+    clearOnChainError,
     saveBeneficiary,
     removeBeneficiary,
     resendInvitation,
+    syncBeneficiaryOnChain,
   } = useVault();
+
+  const { address: connectedAddress, savedAddress } = useWallet();
 
   const [dialogOpen, setDialogOpen] = useState(false);
 
@@ -39,23 +52,57 @@ export function BeneficiariesPage() {
   const [fullName, setFullName] = useState('');
   const [relationship, setRelationship] = useState('Mother');
   const [email, setEmail] = useState('');
+  const [walletAddress, setWalletAddress] = useState('');
+  const [walletError, setWalletError] = useState<string | null>(null);
   const [note, setNote] = useState('');
   const [acknowledged, setAcknowledged] = useState(false);
 
   const sharedAssets = assets.filter((a) => a.sharedWithMeera);
   const privateCount = assets.length - sharedAssets.length;
 
+  const validateInlineWallet = (raw: string): string | null | undefined => {
+    const trimmed = raw.trim();
+    if (!trimmed) {
+      setWalletError(null);
+      return null;
+    }
+
+    if (!ethers.isAddress(trimmed)) {
+      setWalletError('Please enter a valid Ethereum wallet address (0x...).');
+      return undefined;
+    }
+
+    const checksummed = ethers.getAddress(trimmed);
+    const ownerMatches =
+      (savedAddress && checksummed.toLowerCase() === savedAddress.toLowerCase()) ||
+      (connectedAddress && checksummed.toLowerCase() === connectedAddress.toLowerCase());
+
+    if (ownerMatches) {
+      setWalletError('Beneficiary wallet address cannot match your own wallet address.');
+      return undefined;
+    }
+
+    setWalletError(null);
+    return checksummed;
+  };
+
   const handleInlineSubmit = (e: FormEvent) => {
     e.preventDefault();
     if (!fullName.trim() || !email.trim() || !acknowledged) return;
+    const validatedWallet = validateInlineWallet(walletAddress);
+    if (validatedWallet === undefined) return;
+
     saveBeneficiary({
       name: fullName,
       relationship,
       email,
       personalNote: note,
+      walletAddress: validatedWallet,
     });
     setFullName('');
     setEmail('');
+    setWalletAddress('');
+    setWalletError(null);
     setNote('');
     setAcknowledged(false);
   };
@@ -137,6 +184,43 @@ export function BeneficiariesPage() {
               </div>
 
               <div className="flex flex-col gap-sm">
+                <label htmlFor="ben-wallet-inline" className="font-label text-label text-ink">
+                  Beneficiary Wallet Address (optional)
+                </label>
+                <input
+                  id="ben-wallet-inline"
+                  type="text"
+                  value={walletAddress}
+                  onChange={(e) => {
+                    setWalletAddress(e.target.value);
+                    if (walletError) setWalletError(null);
+                  }}
+                  placeholder="0x..."
+                  aria-invalid={walletError ? 'true' : undefined}
+                  aria-describedby={walletError ? 'ben-wallet-inline-error' : undefined}
+                  className={`w-full min-h-[44px] px-3.5 py-2.5 rounded-control bg-surface border font-mono text-[13px] text-ink placeholder:text-ink-tertiary focus:outline-none focus:ring-2 ${
+                    walletError
+                      ? 'border-clay focus:border-clay focus:ring-clay/25'
+                      : 'border-border focus:border-sage focus:ring-sage/30'
+                  }`}
+                />
+                {walletError ? (
+                  <div
+                    id="ben-wallet-inline-error"
+                    className="flex items-center gap-1.5 text-clay"
+                    role="alert"
+                  >
+                    <AlertCircle className="w-4 h-4 shrink-0" strokeWidth={1.75} />
+                    <span className="font-label text-label">{walletError}</span>
+                  </div>
+                ) : (
+                  <p className="font-body text-caption text-ink-secondary">
+                    Ethereum address authorized to claim recovery on-chain after grace period.
+                  </p>
+                )}
+              </div>
+
+              <div className="flex flex-col gap-sm">
                 <label htmlFor="ben-note-inline" className="font-label text-label text-ink">
                   Personal note (optional)
                 </label>
@@ -179,6 +263,7 @@ export function BeneficiariesPage() {
   }
 
   const firstName = beneficiary.name.split(' ')[0];
+  const canSyncBeneficiary = Boolean(onChainVaultId && !beneficiary.isSyncedOnChain);
 
   return (
     <AppShell title="Beneficiaries">
@@ -211,13 +296,34 @@ export function BeneficiariesPage() {
                   </span>
                 </div>
                 <p className="font-body text-body text-ink-secondary mt-0.5">{beneficiary.email}</p>
-                <p className="font-caption text-caption uppercase text-ink-secondary mt-1.5 tabular-nums">
-                  Invited {beneficiary.invitedDate}
-                </p>
+                <div className="flex flex-wrap items-center gap-3 mt-1.5">
+                  <p className="font-caption text-caption uppercase text-ink-secondary tabular-nums">
+                    Invited {beneficiary.invitedDate}
+                  </p>
+                  <span className="text-ink-tertiary">·</span>
+                  <span className="inline-flex items-center gap-1.5 font-mono text-[12px] text-ink-secondary">
+                    <Wallet className="w-3.5 h-3.5 text-ink-tertiary" strokeWidth={1.75} />
+                    {beneficiary.walletAddress
+                      ? formatShortAddress(beneficiary.walletAddress)
+                      : 'No wallet address'}
+                  </span>
+                </div>
               </div>
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
+              {canSyncBeneficiary && beneficiary.walletAddress && (
+                <button
+                  type="button"
+                  disabled={isOnChainBusy}
+                  onClick={() => void syncBeneficiaryOnChain(beneficiary.walletAddress ?? null)}
+                  className="min-h-[44px] px-4 py-2 rounded-control bg-ink text-surface font-label text-label inline-flex items-center gap-2 hover:bg-ink/90 transition-colors duration-state-change ease-state-change focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage disabled:opacity-60"
+                >
+                  <RefreshCw className="w-4 h-4" strokeWidth={1.75} />
+                  <span>{isOnChainBusy ? 'Syncing…' : 'Sync to Smart Contract'}</span>
+                </button>
+              )}
+
               <button
                 type="button"
                 onClick={resendInvitation}
@@ -246,17 +352,48 @@ export function BeneficiariesPage() {
             </div>
           </div>
 
-          {/* Three-Step Status Line */}
-          <div className="pt-4 border-t border-border flex flex-wrap items-center gap-3">
-            <StatusPill tone="sage" icon={CheckCircle2} label="Invited" />
-            <ChevronRight className="w-4 h-4 text-ink-tertiary hidden sm:block" strokeWidth={1.75} />
-            <StatusPill
-              tone={beneficiary.status === 'Verified' ? 'sage' : 'amber'}
-              icon={beneficiary.status === 'Verified' ? CheckCircle2 : Clock}
-              label={beneficiary.status === 'Verified' ? 'Accepted' : 'Accepted: pending'}
-            />
-            <ChevronRight className="w-4 h-4 text-ink-tertiary hidden sm:block" strokeWidth={1.75} />
-            <StatusPill tone="sunken" label="Identity verification: not available yet" />
+          {onChainError && (
+            <div
+              role="alert"
+              className="p-3.5 rounded-control bg-sunken border border-clay/40 flex items-start justify-between gap-3 text-clay"
+            >
+              <div className="flex items-start gap-2.5">
+                <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" strokeWidth={1.75} />
+                <span className="font-label text-label">{onChainError}</span>
+              </div>
+              <button
+                type="button"
+                onClick={clearOnChainError}
+                className="font-label text-caption text-ink-secondary hover:text-ink shrink-0"
+              >
+                Dismiss
+              </button>
+            </div>
+          )}
+
+          {/* Status Progression & On-Chain Sync Line */}
+          <div className="pt-4 border-t border-border flex flex-wrap items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center gap-3">
+              <StatusPill tone="sage" icon={CheckCircle2} label="Invited" />
+              <ChevronRight className="w-4 h-4 text-ink-tertiary hidden sm:block" strokeWidth={1.75} />
+              <StatusPill
+                tone={beneficiary.status === 'Verified' ? 'sage' : 'amber'}
+                icon={beneficiary.status === 'Verified' ? CheckCircle2 : Clock}
+                label={beneficiary.status === 'Verified' ? 'Accepted' : 'Accepted: pending'}
+              />
+              <ChevronRight className="w-4 h-4 text-ink-tertiary hidden sm:block" strokeWidth={1.75} />
+              <StatusPill
+                tone={beneficiary.isSyncedOnChain ? 'sage' : 'sunken'}
+                icon={beneficiary.isSyncedOnChain ? CheckCircle2 : Clock}
+                label={beneficiary.isSyncedOnChain ? 'Synced on-chain' : 'Not synced on-chain'}
+              />
+            </div>
+
+            {onChainVaultId && !beneficiary.walletAddress && (
+              <span className="font-body text-caption text-ink-secondary">
+                Add a wallet address in Edit details to sync on-chain.
+              </span>
+            )}
           </div>
         </article>
 

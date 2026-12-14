@@ -2,6 +2,7 @@ import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { ProtectedRoute, PublicOnlyRoute } from './components/RouteGuards';
 import { AuthProvider } from './context/AuthContext';
 import { VaultProvider } from './context/VaultContext';
+import { WalletProvider } from './context/WalletContext';
 import { ActivityPage } from './pages/ActivityPage';
 import { AddAssetPage } from './pages/AddAssetPage';
 import { BeneficiariesPage } from './pages/BeneficiariesPage';
@@ -17,31 +18,33 @@ export function App() {
   return (
     <AuthProvider>
       <VaultProvider>
-        <BrowserRouter>
-          <Routes>
-            {/* Public-only auth routes (redirect authenticated users to /) */}
-            <Route element={<PublicOnlyRoute />}>
-              <Route path="/login" element={<LoginPage />} />
-              <Route path="/signup" element={<SignupPage />} />
-            </Route>
+        <WalletProvider>
+          <BrowserRouter>
+            <Routes>
+              {/* Public-only auth routes (redirect authenticated users to /) */}
+              <Route element={<PublicOnlyRoute />}>
+                <Route path="/login" element={<LoginPage />} />
+                <Route path="/signup" element={<SignupPage />} />
+              </Route>
 
-            {/* Public password recovery routes */}
-            <Route path="/forgot-password" element={<ForgotPasswordPage />} />
-            <Route path="/reset-password" element={<ResetPasswordPage />} />
+              {/* Public password recovery routes */}
+              <Route path="/forgot-password" element={<ForgotPasswordPage />} />
+              <Route path="/reset-password" element={<ResetPasswordPage />} />
 
-            {/* Protected application routes */}
-            <Route element={<ProtectedRoute />}>
-              <Route path="/" element={<OverviewPage />} />
-              <Route path="/vault" element={<MyVaultPage />} />
-              <Route path="/vault/new" element={<AddAssetPage />} />
-              <Route path="/beneficiaries" element={<BeneficiariesPage />} />
-              <Route path="/recovery" element={<RecoverySettingsPage />} />
-              <Route path="/activity" element={<ActivityPage />} />
-            </Route>
+              {/* Protected application routes */}
+              <Route element={<ProtectedRoute />}>
+                <Route path="/" element={<OverviewPage />} />
+                <Route path="/vault" element={<MyVaultPage />} />
+                <Route path="/vault/new" element={<AddAssetPage />} />
+                <Route path="/beneficiaries" element={<BeneficiariesPage />} />
+                <Route path="/recovery" element={<RecoverySettingsPage />} />
+                <Route path="/activity" element={<ActivityPage />} />
+              </Route>
 
-            <Route path="*" element={<Navigate to="/" replace />} />
-          </Routes>
-        </BrowserRouter>
+              <Route path="*" element={<Navigate to="/" replace />} />
+            </Routes>
+          </BrowserRouter>
+        </WalletProvider>
       </VaultProvider>
     </AuthProvider>
   );

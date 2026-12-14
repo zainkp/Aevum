@@ -1,3 +1,4 @@
+import { ethers } from 'ethers';
 import {
   CHECK_IN_INTERVAL_OPTIONS,
   DEFAULT_CHECK_IN_INTERVAL_DAYS,
@@ -57,6 +58,9 @@ interface VaultRow {
   grace_period_days: number | null;
   last_checkin_at: string | null;
   checklist_dismissed: boolean | null;
+  on_chain_vault_id: string | null;
+  chain_id: number | null;
+  contract_address: string | null;
   created_at: string | null;
   updated_at: string | null;
 }
@@ -87,6 +91,8 @@ interface BeneficiaryRow {
   personal_note: string | null;
   status: string | null;
   invited_at: string | null;
+  wallet_address: string | null;
+  is_synced_on_chain: boolean | null;
   created_at: string | null;
   updated_at: string | null;
 }
@@ -118,6 +124,10 @@ interface ActivityEventRow {
 export interface UserVaultBundle {
   vaultId: string | null;
   hasVault: boolean;
+  vaultStatus: string;
+  onChainVaultId: string | null;
+  onChainChainId: number | null;
+  contractAddress: string | null;
   intervalDays: CheckInIntervalDays;
   graceDays: GracePeriodDays;
   lastCheckInAt: string | null;
@@ -226,6 +236,16 @@ function mapAssetRow(row: AssetRow): VaultAsset {
   };
 }
 
+function safeChecksumAddress(address: string | null | undefined): string | null {
+  const trimmed = address?.trim();
+  if (!trimmed) return null;
+  try {
+    return ethers.getAddress(trimmed);
+  } catch {
+    return trimmed;
+  }
+}
+
 function mapBeneficiaryRow(row: BeneficiaryRow): Beneficiary {
   const normalizedStatus = row.status?.trim().toLowerCase();
   return {
@@ -237,6 +257,8 @@ function mapBeneficiaryRow(row: BeneficiaryRow): Beneficiary {
     personalNote: row.personal_note ?? undefined,
     invitedDate: formatShortDate(row.invited_at || row.created_at),
     status: normalizedStatus === 'verified' ? 'Verified' : 'Invitation sent',
+    walletAddress: safeChecksumAddress(row.wallet_address),
+    isSyncedOnChain: Boolean(row.is_synced_on_chain),
   };
 }
 
@@ -302,7 +324,7 @@ export async function fetchUserVaultBundle(userId: string): Promise<UserVaultBun
   const { data: vaultData, error: vaultError } = await client
     .from('vaults')
     .select(
-      'id, owner_id, name, description, status, checkin_interval_days, grace_period_days, last_checkin_at, checklist_dismissed, created_at, updated_at'
+      'id, owner_id, name, description, status, checkin_interval_days, grace_period_days, last_checkin_at, checklist_dismissed, on_chain_vault_id, chain_id, contract_address, created_at, updated_at'
     )
     .eq('owner_id', userId)
     .order('created_at', { ascending: false })
@@ -317,6 +339,10 @@ export async function fetchUserVaultBundle(userId: string): Promise<UserVaultBun
     return {
       vaultId: null,
       hasVault: false,
+      vaultStatus: 'draft',
+      onChainVaultId: null,
+      onChainChainId: null,
+      contractAddress: null,
       intervalDays: DEFAULT_CHECK_IN_INTERVAL_DAYS,
       graceDays: DEFAULT_GRACE_PERIOD_DAYS,
       lastCheckInAt: null,
@@ -340,7 +366,7 @@ export async function fetchUserVaultBundle(userId: string): Promise<UserVaultBun
     client
       .from('vault_beneficiaries')
       .select(
-        'id, vault_id, owner_id, name, relationship, email, personal_note, status, invited_at, created_at, updated_at'
+        'id, vault_id, owner_id, name, relationship, email, personal_note, status, invited_at, wallet_address, is_synced_on_chain, created_at, updated_at'
       )
       .eq('vault_id', vaultData.id)
       .eq('owner_id', userId)
@@ -375,6 +401,10 @@ export async function fetchUserVaultBundle(userId: string): Promise<UserVaultBun
   return {
     vaultId: vaultData.id,
     hasVault: true,
+    vaultStatus: vaultData.status ?? 'draft',
+    onChainVaultId: vaultData.on_chain_vault_id ?? null,
+    onChainChainId: typeof vaultData.chain_id === 'number' ? vaultData.chain_id : null,
+    contractAddress: safeChecksumAddress(vaultData.contract_address),
     intervalDays: toCheckInInterval(vaultData.checkin_interval_days),
     graceDays: toGracePeriod(vaultData.grace_period_days),
     lastCheckInAt: resolvedLastCheckIn,
@@ -520,39 +550,57 @@ export async function upsertBeneficiary(
     relationship: string;
     email: string;
     personalNote?: string;
+    walletAddress?: string | null;
   }
 ): Promise<Beneficiary> {
   const client = getClient();
 
   const { data: existing, error: fetchError } = await client
     .from('vault_beneficiaries')
-    .select('id')
+    .select('id, wallet_address, is_synced_on_chain')
     .eq('vault_id', vaultId)
     .eq('owner_id', ownerId)
     .order('created_at', { ascending: true })
     .limit(1)
-    .maybeSingle<{ id: string }>();
+    .maybeSingle<{ id: string; wallet_address: string | null; is_synced_on_chain: boolean | null }>();
 
   if (fetchError) {
     throw new Error(fetchError.message);
   }
 
   const nowIso = new Date().toISOString();
+  const normalizedWalletDb =
+    data.walletAddress && data.walletAddress.trim()
+      ? ethers.getAddress(data.walletAddress.trim()).toLowerCase()
+      : null;
 
   if (existing?.id) {
+    const existingWalletDb = existing.wallet_address?.trim().toLowerCase() || null;
+    const walletChanged =
+      data.walletAddress !== undefined && normalizedWalletDb !== existingWalletDb;
+
+    const updatePayload: Record<string, unknown> = {
+      name: data.name.trim(),
+      relationship: data.relationship,
+      email: data.email.trim(),
+      personal_note: data.personalNote?.trim() || null,
+      updated_at: nowIso,
+    };
+
+    if (data.walletAddress !== undefined) {
+      updatePayload.wallet_address = normalizedWalletDb;
+      if (walletChanged) {
+        updatePayload.is_synced_on_chain = false;
+      }
+    }
+
     const { data: updated, error: updateError } = await client
       .from('vault_beneficiaries')
-      .update({
-        name: data.name.trim(),
-        relationship: data.relationship,
-        email: data.email.trim(),
-        personal_note: data.personalNote?.trim() || null,
-        updated_at: nowIso,
-      })
+      .update(updatePayload)
       .eq('id', existing.id)
       .eq('owner_id', ownerId)
       .select(
-        'id, vault_id, owner_id, name, relationship, email, personal_note, status, invited_at, created_at, updated_at'
+        'id, vault_id, owner_id, name, relationship, email, personal_note, status, invited_at, wallet_address, is_synced_on_chain, created_at, updated_at'
       )
       .single<BeneficiaryRow>();
 
@@ -572,11 +620,13 @@ export async function upsertBeneficiary(
       relationship: data.relationship,
       email: data.email.trim(),
       personal_note: data.personalNote?.trim() || null,
+      wallet_address: normalizedWalletDb,
+      is_synced_on_chain: false,
       status: 'Invitation sent',
       invited_at: nowIso,
     })
     .select(
-      'id, vault_id, owner_id, name, relationship, email, personal_note, status, invited_at, created_at, updated_at'
+      'id, vault_id, owner_id, name, relationship, email, personal_note, status, invited_at, wallet_address, is_synced_on_chain, created_at, updated_at'
     )
     .single<BeneficiaryRow>();
 
@@ -585,6 +635,50 @@ export async function upsertBeneficiary(
   }
 
   return mapBeneficiaryRow(inserted);
+}
+
+export async function markBeneficiaryOnChainSync(
+  beneficiaryId: string,
+  isSynced: boolean
+): Promise<void> {
+  const client = getClient();
+  const { error } = await client
+    .from('vault_beneficiaries')
+    .update({
+      is_synced_on_chain: isSynced,
+      updated_at: new Date().toISOString(),
+    })
+    .eq('id', beneficiaryId);
+
+  if (error) {
+    throw new Error(error.message);
+  }
+}
+
+export async function saveVaultOnChainMetadata(
+  vaultId: string,
+  meta: {
+    onChainVaultId: string;
+    chainId: number;
+    contractAddress: string;
+    status: string;
+  }
+): Promise<void> {
+  const client = getClient();
+  const { error } = await client
+    .from('vaults')
+    .update({
+      on_chain_vault_id: meta.onChainVaultId,
+      chain_id: meta.chainId,
+      contract_address: meta.contractAddress.toLowerCase(),
+      status: meta.status,
+      updated_at: new Date().toISOString(),
+    })
+    .eq('id', vaultId);
+
+  if (error) {
+    throw new Error(error.message);
+  }
 }
 
 export async function deleteBeneficiary(vaultId: string, ownerId: string): Promise<void> {
@@ -603,7 +697,8 @@ export async function deleteBeneficiary(vaultId: string, ownerId: string): Promi
 export async function createCheckIn(
   vaultId: string,
   ownerId: string,
-  checkedInAt?: string
+  checkedInAt?: string,
+  txHash?: string | null
 ): Promise<{ id: string; checkedInAt: string }> {
   const client = getClient();
   const timestamp = checkedInAt ?? new Date().toISOString();
@@ -614,6 +709,7 @@ export async function createCheckIn(
       vault_id: vaultId,
       owner_id: ownerId,
       checked_in_at: timestamp,
+      tx_hash: txHash ?? null,
     })
     .select('id, checked_in_at')
     .single<{ id: string; checked_in_at: string }>();

@@ -1,5 +1,7 @@
-import { X } from 'lucide-react';
+import { ethers } from 'ethers';
+import { AlertCircle, X } from 'lucide-react';
 import { useEffect, useState, type FormEvent } from 'react';
+import { useWallet } from '../context/WalletContext';
 import type { Beneficiary } from '../types/aevum';
 
 interface BeneficiaryDialogProps {
@@ -11,6 +13,7 @@ interface BeneficiaryDialogProps {
     relationship: string;
     email: string;
     personalNote?: string;
+    walletAddress?: string | null;
   }) => void;
 }
 
@@ -29,19 +32,25 @@ export function BeneficiaryDialog({
   onClose,
   onSave,
 }: BeneficiaryDialogProps) {
+  const { address: connectedAddress, savedAddress } = useWallet();
+
   const [fullName, setFullName] = useState(initialData?.name ?? '');
   const [relationship, setRelationship] = useState(initialData?.relationship ?? 'Mother');
   const [email, setEmail] = useState(initialData?.email ?? '');
+  const [walletAddress, setWalletAddress] = useState(initialData?.walletAddress ?? '');
   const [note, setNote] = useState(initialData?.personalNote ?? '');
   const [acknowledged, setAcknowledged] = useState(Boolean(initialData));
+  const [walletError, setWalletError] = useState<string | null>(null);
 
   useEffect(() => {
     if (open) {
       setFullName(initialData?.name ?? '');
       setRelationship(initialData?.relationship ?? 'Mother');
       setEmail(initialData?.email ?? '');
+      setWalletAddress(initialData?.walletAddress ?? '');
       setNote(initialData?.personalNote ?? '');
       setAcknowledged(Boolean(initialData));
+      setWalletError(null);
     }
   }, [open, initialData]);
 
@@ -50,14 +59,45 @@ export function BeneficiaryDialog({
   const firstName = fullName.trim().split(/\s+/)[0] || 'your beneficiary';
   const canSubmit = fullName.trim().length > 0 && email.trim().length > 0 && acknowledged;
 
+  const validateWalletAddress = (raw: string): string | null | undefined => {
+    const trimmed = raw.trim();
+    if (!trimmed) {
+      setWalletError(null);
+      return null;
+    }
+
+    if (!ethers.isAddress(trimmed)) {
+      setWalletError('Please enter a valid Ethereum wallet address (0x...).');
+      return undefined;
+    }
+
+    const checksummed = ethers.getAddress(trimmed);
+    const ownerMatches =
+      (savedAddress && checksummed.toLowerCase() === savedAddress.toLowerCase()) ||
+      (connectedAddress && checksummed.toLowerCase() === connectedAddress.toLowerCase());
+
+    if (ownerMatches) {
+      setWalletError('Beneficiary wallet address cannot match your own wallet address.');
+      return undefined;
+    }
+
+    setWalletError(null);
+    return checksummed;
+  };
+
   const handleSubmit = (e: FormEvent) => {
     e.preventDefault();
     if (!canSubmit) return;
+
+    const validatedWallet = validateWalletAddress(walletAddress);
+    if (validatedWallet === undefined) return;
+
     onSave({
       name: fullName,
       relationship,
       email,
       personalNote: note,
+      walletAddress: validatedWallet,
     });
     onClose();
   };
@@ -136,6 +176,39 @@ export function BeneficiaryDialog({
                 className="w-full min-h-[44px] px-3.5 py-2.5 rounded-control bg-surface border border-border font-body text-body text-ink placeholder:text-ink-tertiary focus:outline-none focus:border-sage focus:ring-2 focus:ring-sage/30"
               />
             </div>
+          </div>
+
+          <div className="flex flex-col gap-sm">
+            <label htmlFor="ben-wallet" className="font-label text-label text-ink">
+              Beneficiary Wallet Address (optional)
+            </label>
+            <input
+              id="ben-wallet"
+              type="text"
+              value={walletAddress}
+              onChange={(e) => {
+                setWalletAddress(e.target.value);
+                if (walletError) setWalletError(null);
+              }}
+              placeholder="0x..."
+              aria-invalid={walletError ? 'true' : undefined}
+              aria-describedby={walletError ? 'ben-wallet-error' : undefined}
+              className={`w-full min-h-[44px] px-3.5 py-2.5 rounded-control bg-surface border font-mono text-[13px] text-ink placeholder:text-ink-tertiary focus:outline-none focus:ring-2 ${
+                walletError
+                  ? 'border-clay focus:border-clay focus:ring-clay/25'
+                  : 'border-border focus:border-sage focus:ring-sage/30'
+              }`}
+            />
+            {walletError ? (
+              <div id="ben-wallet-error" className="flex items-center gap-1.5 text-clay" role="alert">
+                <AlertCircle className="w-4 h-4 shrink-0" strokeWidth={1.75} />
+                <span className="font-label text-label">{walletError}</span>
+              </div>
+            ) : (
+              <p className="font-body text-caption text-ink-secondary">
+                Required only when syncing this beneficiary to the AevumVault smart contract.
+              </p>
+            )}
           </div>
 
           <div className="flex flex-col gap-sm">

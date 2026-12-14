@@ -7,6 +7,14 @@ import {
 } from '../config/recoveryConfig';
 import { isSupabaseConfigured } from '../lib/supabase';
 import {
+  checkInOnChain,
+  deriveOnChainVaultId,
+  fetchOnChainVaultSnapshot,
+  registerVaultOnChain,
+  updateBeneficiaryOnChain,
+  updateScheduleOnChain,
+} from '../services/contractService';
+import {
   createActivityEvent,
   createAsset,
   createCheckIn,
@@ -14,13 +22,22 @@ import {
   deleteBeneficiary,
   ensureVault,
   fetchUserVaultBundle,
+  markBeneficiaryOnChainSync,
+  saveVaultOnChainMetadata,
   updateAssetRecord,
   updateChecklistDismissed,
   updateVaultSchedule,
   upsertBeneficiary,
   type CreateActivityEventInput,
 } from '../services/vaultService';
-import type { ActivityEvent, Beneficiary, CheckInRecord, VaultAsset } from '../types/aevum';
+import { formatShortAddress } from '../services/walletService';
+import type {
+  ActivityEvent,
+  Beneficiary,
+  CheckInRecord,
+  OnChainVaultSnapshot,
+  VaultAsset,
+} from '../types/aevum';
 import {
   diffCalendarDays,
   formatShortDate,
@@ -44,6 +61,16 @@ interface VaultContextValue {
   graceDays: GracePeriodDays;
   checklistDismissed: boolean;
   invitationResent: boolean;
+  onChainVaultId: string | null;
+  onChainChainId: number | null;
+  contractAddress: string | null;
+  onChainSnapshot: OnChainVaultSnapshot | null;
+  isOnChainBusy: boolean;
+  onChainError: string | null;
+  clearOnChainError: () => void;
+  activateVaultOnChain: () => Promise<boolean>;
+  syncBeneficiaryOnChain: (walletAddress: string | null) => Promise<boolean>;
+  refreshOnChainState: () => Promise<void>;
   addAsset: (asset: Omit<VaultAsset, 'id' | 'updated'>) => VaultAsset;
   updateAsset: (id: string, patch: Partial<VaultAsset>) => void;
   deleteAsset: (id: string) => void;
@@ -52,11 +79,15 @@ interface VaultContextValue {
     relationship: string;
     email: string;
     personalNote?: string;
+    walletAddress?: string | null;
   }) => void;
   removeBeneficiary: () => void;
   resendInvitation: () => void;
-  recordCheckIn: () => void;
-  updateSchedule: (intervalDays: CheckInIntervalDays, graceDays: GracePeriodDays) => void;
+  recordCheckIn: () => void | Promise<void>;
+  updateSchedule: (
+    intervalDays: CheckInIntervalDays,
+    graceDays: GracePeriodDays
+  ) => void | Promise<void>;
   setChecklistDismissed: (dismissed: boolean) => void;
 }
 
@@ -95,22 +126,41 @@ export function VaultProvider({ children }: { children: ReactNode }) {
   const [checklistDismissed, setChecklistDismissedState] = useState(false);
   const [invitationResent, setInvitationResent] = useState(false);
 
+  const [onChainVaultId, setOnChainVaultId] = useState<string | null>(null);
+  const [onChainChainId, setOnChainChainId] = useState<number | null>(null);
+  const [contractAddress, setContractAddress] = useState<string | null>(null);
+  const [onChainSnapshot, setOnChainSnapshot] = useState<OnChainVaultSnapshot | null>(null);
+  const [isOnChainBusy, setIsOnChainBusy] = useState(false);
+  const [onChainError, setOnChainError] = useState<string | null>(null);
+
   const userIdRef = useRef<string | null>(userId);
   const vaultIdRef = useRef<string | null>(null);
+  const beneficiaryRef = useRef<Beneficiary | null>(beneficiary);
+  const lastCheckInAtRef = useRef<string | null>(lastCheckInAt);
   const intervalDaysRef = useRef<CheckInIntervalDays>(intervalDays);
   const graceDaysRef = useRef<GracePeriodDays>(graceDays);
   const checklistDismissedRef = useRef<boolean>(checklistDismissed);
+  const onChainVaultIdRef = useRef<string | null>(onChainVaultId);
+  const onChainChainIdRef = useRef<number | null>(onChainChainId);
   const pendingVaultPromiseRef = useRef<Promise<string> | null>(null);
   const pendingAssetIdsRef = useRef<Map<string, Promise<string | null>>>(new Map());
+  const pendingBeneficiarySaveRef = useRef<Promise<Beneficiary | null> | null>(null);
 
   userIdRef.current = userId;
+  beneficiaryRef.current = beneficiary;
+  lastCheckInAtRef.current = lastCheckInAt;
   intervalDaysRef.current = intervalDays;
   graceDaysRef.current = graceDays;
   checklistDismissedRef.current = checklistDismissed;
+  onChainVaultIdRef.current = onChainVaultId;
+  onChainChainIdRef.current = onChainChainId;
 
   const resetState = () => {
     vaultIdRef.current = null;
+    onChainVaultIdRef.current = null;
+    onChainChainIdRef.current = null;
     pendingVaultPromiseRef.current = null;
+    pendingBeneficiarySaveRef.current = null;
     pendingAssetIdsRef.current.clear();
     setVaultId(null);
     setHasVault(false);
@@ -125,6 +175,12 @@ export function VaultProvider({ children }: { children: ReactNode }) {
     setGraceDays(DEFAULT_GRACE_PERIOD_DAYS);
     setChecklistDismissedState(false);
     setInvitationResent(false);
+    setOnChainVaultId(null);
+    setOnChainChainId(null);
+    setContractAddress(null);
+    setOnChainSnapshot(null);
+    setIsOnChainBusy(false);
+    setOnChainError(null);
   };
 
   useEffect(() => {
@@ -139,9 +195,12 @@ export function VaultProvider({ children }: { children: ReactNode }) {
     setLoading(true);
 
     fetchUserVaultBundle(userId)
-      .then((bundle) => {
+      .then(async (bundle) => {
         if (cancelled) return;
         vaultIdRef.current = bundle.vaultId;
+        onChainVaultIdRef.current = bundle.onChainVaultId;
+        onChainChainIdRef.current = bundle.onChainChainId;
+
         setVaultId(bundle.vaultId);
         setHasVault(bundle.hasVault);
         setIntervalDays(bundle.intervalDays);
@@ -152,11 +211,24 @@ export function VaultProvider({ children }: { children: ReactNode }) {
         setBeneficiary(bundle.beneficiary);
         setCheckInHistory(bundle.checkInHistory);
         setEvents(bundle.events);
+        setOnChainVaultId(bundle.onChainVaultId);
+        setOnChainChainId(bundle.onChainChainId);
+        setContractAddress(bundle.contractAddress);
 
         const parsedLast = parseValidDate(bundle.lastCheckInAt);
         const checkedInToday = parsedLast ? diffCalendarDays(parsedLast, new Date()) === 0 : false;
         setCheckedIn(checkedInToday);
         setError(null);
+
+        if (bundle.onChainVaultId && bundle.onChainChainId) {
+          const snapshot = await fetchOnChainVaultSnapshot(
+            bundle.onChainVaultId,
+            bundle.onChainChainId
+          );
+          if (!cancelled) {
+            setOnChainSnapshot(snapshot);
+          }
+        }
       })
       .catch((err) => {
         if (cancelled) return;
@@ -232,6 +304,172 @@ export function VaultProvider({ children }: { children: ReactNode }) {
     const saved = await createActivityEvent(targetVaultId, ownerId, input);
     if (userIdRef.current === ownerId) {
       setEvents((prev) => prev.map((ev) => (ev.id === tempEventId ? saved : ev)));
+    }
+  };
+
+  const clearOnChainError = () => setOnChainError(null);
+
+  const refreshOnChainState = async (): Promise<void> => {
+    const activeOnChainId = onChainVaultIdRef.current;
+    const activeChainId = onChainChainIdRef.current;
+    if (!activeOnChainId || activeChainId === null) {
+      setOnChainSnapshot(null);
+      return;
+    }
+
+    const snapshot = await fetchOnChainVaultSnapshot(activeOnChainId, activeChainId);
+    if (onChainVaultIdRef.current === activeOnChainId) {
+      setOnChainSnapshot(snapshot);
+    }
+  };
+
+  const activateVaultOnChain = async (): Promise<boolean> => {
+    const ownerId = userIdRef.current;
+    if (!ownerId) {
+      setOnChainError('You must be signed in to activate your vault on-chain.');
+      return false;
+    }
+
+    setOnChainError(null);
+    setIsOnChainBusy(true);
+
+    try {
+      const activeVaultId = await resolveOrCreateVaultId(ownerId);
+      const derivedId = deriveOnChainVaultId(activeVaultId);
+
+      const pendingBen = pendingBeneficiarySaveRef.current
+        ? await pendingBeneficiarySaveRef.current
+        : beneficiaryRef.current;
+      const benWallet = pendingBen?.walletAddress ?? null;
+
+      const txResult = await registerVaultOnChain({
+        onChainVaultId: derivedId,
+        beneficiaryAddress: benWallet,
+        checkInIntervalDays: intervalDaysRef.current,
+        gracePeriodDays: graceDaysRef.current,
+      });
+
+      if (isSupabaseConfigured) {
+        await saveVaultOnChainMetadata(activeVaultId, {
+          onChainVaultId: derivedId,
+          chainId: txResult.chainId,
+          contractAddress: txResult.contractAddress,
+          status: 'active',
+        });
+
+        if (pendingBen && benWallet) {
+          await markBeneficiaryOnChainSync(pendingBen.id, true);
+        }
+      }
+
+      if (userIdRef.current === ownerId) {
+        onChainVaultIdRef.current = derivedId;
+        onChainChainIdRef.current = txResult.chainId;
+        setOnChainVaultId(derivedId);
+        setOnChainChainId(txResult.chainId);
+        setContractAddress(txResult.contractAddress);
+
+        if (pendingBen && benWallet) {
+          setBeneficiary((prev) =>
+            prev ? { ...prev, isSyncedOnChain: true } : prev
+          );
+        }
+
+        const eventInput: CreateActivityEventInput = {
+          title: 'Vault activated on-chain',
+          detail: `Contract ${formatShortAddress(txResult.contractAddress)} · Chain ${txResult.chainId}`,
+          category: 'Vault changes',
+          iconName: 'archive',
+          tileTone: 'sage',
+          pill: { tone: 'sage', label: 'Protected on-chain', iconName: 'check' },
+        };
+        const tempEventId = appendOptimisticEvent(eventInput);
+        if (isSupabaseConfigured) {
+          await persistEvent(activeVaultId, ownerId, tempEventId, eventInput);
+        }
+
+        const snapshot = await fetchOnChainVaultSnapshot(derivedId, txResult.chainId);
+        if (userIdRef.current === ownerId) {
+          setOnChainSnapshot(snapshot);
+        }
+      }
+
+      return true;
+    } catch (err) {
+      if (userIdRef.current === ownerId) {
+        setOnChainError(getErrorMessage(err, 'Failed to activate vault on-chain.'));
+      }
+      return false;
+    } finally {
+      if (userIdRef.current === ownerId) {
+        setIsOnChainBusy(false);
+      }
+    }
+  };
+
+  const syncBeneficiaryOnChain = async (walletAddress: string | null): Promise<boolean> => {
+    const ownerId = userIdRef.current;
+    const activeVaultId = vaultIdRef.current;
+    const activeOnChainId = onChainVaultIdRef.current;
+
+    if (!ownerId || !activeVaultId || !activeOnChainId) {
+      setOnChainError('Activate your vault on-chain before syncing a beneficiary.');
+      return false;
+    }
+
+    setOnChainError(null);
+    setIsOnChainBusy(true);
+
+    try {
+      const pendingBen = pendingBeneficiarySaveRef.current
+        ? await pendingBeneficiarySaveRef.current
+        : beneficiaryRef.current;
+
+      await updateBeneficiaryOnChain(activeOnChainId, walletAddress);
+
+      if (isSupabaseConfigured && pendingBen) {
+        await markBeneficiaryOnChainSync(pendingBen.id, true);
+      }
+
+      if (userIdRef.current === ownerId) {
+        setBeneficiary((prev) =>
+          prev
+            ? {
+                ...prev,
+                walletAddress: walletAddress ?? null,
+                isSyncedOnChain: true,
+              }
+            : prev
+        );
+
+        const eventInput: CreateActivityEventInput = {
+          title: 'Beneficiary synced on-chain',
+          detail: walletAddress
+            ? `Linked ${formatShortAddress(walletAddress)}`
+            : 'Cleared on-chain beneficiary address',
+          category: 'Vault changes',
+          iconName: 'users',
+          tileTone: 'sage',
+          pill: { tone: 'sage', label: 'Synced on-chain', iconName: 'check' },
+        };
+        const tempEventId = appendOptimisticEvent(eventInput);
+        if (isSupabaseConfigured) {
+          await persistEvent(activeVaultId, ownerId, tempEventId, eventInput);
+        }
+
+        await refreshOnChainState();
+      }
+
+      return true;
+    } catch (err) {
+      if (userIdRef.current === ownerId) {
+        setOnChainError(getErrorMessage(err, 'Failed to sync beneficiary on-chain.'));
+      }
+      return false;
+    } finally {
+      if (userIdRef.current === ownerId) {
+        setIsOnChainBusy(false);
+      }
     }
   };
 
@@ -358,10 +596,16 @@ export function VaultProvider({ children }: { children: ReactNode }) {
     relationship: string;
     email: string;
     personalNote?: string;
+    walletAddress?: string | null;
   }) => {
     const now = new Date();
     const todayLabel = formatShortDate(now);
     const isNew = !beneficiary;
+    const prevWallet = beneficiary?.walletAddress?.toLowerCase() ?? null;
+    const nextWallet = data.walletAddress?.trim() ? data.walletAddress.trim() : null;
+    const walletChanged =
+      data.walletAddress !== undefined && (nextWallet?.toLowerCase() ?? null) !== prevWallet;
+
     const optimisticBeneficiary: Beneficiary = {
       id: beneficiary?.id ?? `temp-ben-${Date.now()}`,
       initials: getInitials(data.name),
@@ -371,6 +615,8 @@ export function VaultProvider({ children }: { children: ReactNode }) {
       personalNote: data.personalNote?.trim() || undefined,
       invitedDate: beneficiary ? beneficiary.invitedDate : todayLabel,
       status: beneficiary?.status ?? 'Invitation sent',
+      walletAddress: data.walletAddress !== undefined ? nextWallet : (beneficiary?.walletAddress ?? null),
+      isSyncedOnChain: walletChanged ? false : Boolean(beneficiary?.isSyncedOnChain),
     };
 
     const eventInput: CreateActivityEventInput = {
@@ -391,7 +637,8 @@ export function VaultProvider({ children }: { children: ReactNode }) {
 
     const ownerId = userIdRef.current;
     if (ownerId && isSupabaseConfigured) {
-      void (async () => {
+      let savePromise: Promise<Beneficiary | null> | null = null;
+      savePromise = (async (): Promise<Beneficiary | null> => {
         try {
           const activeVaultId = await resolveOrCreateVaultId(ownerId);
           const savedBeneficiary = await upsertBeneficiary(activeVaultId, ownerId, data);
@@ -400,12 +647,19 @@ export function VaultProvider({ children }: { children: ReactNode }) {
             setError(null);
           }
           await persistEvent(activeVaultId, ownerId, tempEventId, eventInput);
+          return savedBeneficiary;
         } catch (err) {
           if (userIdRef.current === ownerId) {
             setError(getErrorMessage(err, 'Unable to save beneficiary to database.'));
           }
+          return null;
+        } finally {
+          if (pendingBeneficiarySaveRef.current === savePromise) {
+            pendingBeneficiarySaveRef.current = null;
+          }
         }
       })();
+      pendingBeneficiarySaveRef.current = savePromise;
     }
   };
 
@@ -475,7 +729,64 @@ export function VaultProvider({ children }: { children: ReactNode }) {
     }
   };
 
-  const recordCheckIn = () => {
+  const recordCheckIn = async (): Promise<void> => {
+    const ownerId = userIdRef.current;
+    const activeOnChainId = onChainVaultIdRef.current;
+
+    if (activeOnChainId) {
+      if (!ownerId) return;
+      setOnChainError(null);
+      setIsOnChainBusy(true);
+
+      try {
+        const txResult = await checkInOnChain(activeOnChainId);
+        const now = new Date();
+        const nowIso = now.toISOString();
+        const prevDate = parseValidDate(lastCheckInAtRef.current);
+        const gapDays = prevDate ? Math.max(0, diffCalendarDays(prevDate, now)) : null;
+
+        const eventInput: CreateActivityEventInput = {
+          title: 'On-chain check-in recorded',
+          detail: `Confirmed ${intervalDaysRef.current}-day schedule · Tx ${formatShortAddress(txResult.txHash)}`,
+          category: 'Check-ins',
+          iconName: 'check',
+          tileTone: 'sage',
+          pill: { tone: 'sage', label: 'Check-in recorded', iconName: 'check' },
+        };
+
+        if (userIdRef.current === ownerId) {
+          setHasVault(true);
+          setCheckedIn(true);
+          setLastCheckInAt(nowIso);
+          setCheckInHistory((prev) => [
+            { date: formatShortDate(now), time: formatShortTime(now) },
+            ...prev.map((item, idx) =>
+              idx === 0 && gapDays !== null ? { ...item, gap: `${gapDays} days` } : item
+            ),
+          ]);
+        }
+
+        const tempEventId = appendOptimisticEvent(eventInput);
+        if (isSupabaseConfigured) {
+          const activeVaultId = await resolveOrCreateVaultId(ownerId);
+          await createCheckIn(activeVaultId, ownerId, nowIso, txResult.txHash);
+          await persistEvent(activeVaultId, ownerId, tempEventId, eventInput);
+        }
+
+        await refreshOnChainState();
+      } catch (err) {
+        if (userIdRef.current === ownerId) {
+          setOnChainError(getErrorMessage(err, 'On-chain check-in failed.'));
+        }
+      } finally {
+        if (userIdRef.current === ownerId) {
+          setIsOnChainBusy(false);
+        }
+      }
+      return;
+    }
+
+    // Draft (off-chain) behavior
     if (checkedIn) return;
     const now = new Date();
     const nowIso = now.toISOString();
@@ -503,7 +814,6 @@ export function VaultProvider({ children }: { children: ReactNode }) {
     };
     const tempEventId = appendOptimisticEvent(eventInput);
 
-    const ownerId = userIdRef.current;
     if (ownerId && isSupabaseConfigured) {
       void (async () => {
         try {
@@ -522,7 +832,56 @@ export function VaultProvider({ children }: { children: ReactNode }) {
     }
   };
 
-  const updateSchedule = (nextInterval: CheckInIntervalDays, nextGrace: GracePeriodDays) => {
+  const updateSchedule = async (
+    nextInterval: CheckInIntervalDays,
+    nextGrace: GracePeriodDays
+  ): Promise<void> => {
+    const ownerId = userIdRef.current;
+    const activeOnChainId = onChainVaultIdRef.current;
+
+    if (activeOnChainId) {
+      if (!ownerId) return;
+      setOnChainError(null);
+      setIsOnChainBusy(true);
+
+      try {
+        const txResult = await updateScheduleOnChain(activeOnChainId, nextInterval, nextGrace);
+
+        const eventInput: CreateActivityEventInput = {
+          title: 'On-chain recovery schedule updated',
+          detail: `${nextInterval}-day check-in · ${nextGrace}-day grace · Tx ${formatShortAddress(txResult.txHash)}`,
+          category: 'Vault changes',
+          iconName: 'pencil',
+          tileTone: 'sunken',
+        };
+
+        if (userIdRef.current === ownerId) {
+          setHasVault(true);
+          setIntervalDays(nextInterval);
+          setGraceDays(nextGrace);
+        }
+
+        const tempEventId = appendOptimisticEvent(eventInput);
+        if (isSupabaseConfigured) {
+          const activeVaultId = await resolveOrCreateVaultId(ownerId);
+          await updateVaultSchedule(activeVaultId, ownerId, nextInterval, nextGrace);
+          await persistEvent(activeVaultId, ownerId, tempEventId, eventInput);
+        }
+
+        await refreshOnChainState();
+      } catch (err) {
+        if (userIdRef.current === ownerId) {
+          setOnChainError(getErrorMessage(err, 'Failed to update schedule on-chain.'));
+        }
+      } finally {
+        if (userIdRef.current === ownerId) {
+          setIsOnChainBusy(false);
+        }
+      }
+      return;
+    }
+
+    // Draft (off-chain) behavior
     setHasVault(true);
     setIntervalDays(nextInterval);
     setGraceDays(nextGrace);
@@ -536,7 +895,6 @@ export function VaultProvider({ children }: { children: ReactNode }) {
     };
     const tempEventId = appendOptimisticEvent(eventInput);
 
-    const ownerId = userIdRef.current;
     if (ownerId && isSupabaseConfigured) {
       void (async () => {
         try {
@@ -593,6 +951,16 @@ export function VaultProvider({ children }: { children: ReactNode }) {
         graceDays,
         checklistDismissed,
         invitationResent,
+        onChainVaultId,
+        onChainChainId,
+        contractAddress,
+        onChainSnapshot,
+        isOnChainBusy,
+        onChainError,
+        clearOnChainError,
+        activateVaultOnChain,
+        syncBeneficiaryOnChain,
+        refreshOnChainState,
         addAsset,
         updateAsset,
         deleteAsset,

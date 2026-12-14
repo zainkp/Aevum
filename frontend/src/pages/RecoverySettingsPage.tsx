@@ -1,4 +1,4 @@
-import { CheckCircle2, Clock } from 'lucide-react';
+import { AlertCircle, CheckCircle2, Clock, RefreshCw, ShieldCheck, Wallet } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { AppShell } from '../components/AppShell';
 import { CheckInTimeline } from '../components/CheckInTimeline';
@@ -10,7 +10,32 @@ import {
   type GracePeriodDays,
 } from '../config/recoveryConfig';
 import { useVault } from '../context/VaultContext';
-import { useCurrentDate } from '../utils/dateUtils';
+import { useWallet } from '../context/WalletContext';
+import { getAevumVaultAddress } from '../contracts/aevumVault';
+import { formatShortAddress, getChainLabel } from '../services/walletService';
+import type { OnChainVaultStatus } from '../types/aevum';
+import { formatShortDateTime, useCurrentDate } from '../utils/dateUtils';
+
+function formatUnixTimestamp(seconds: number | undefined): string {
+  if (!seconds || seconds <= 0) return '—';
+  return formatShortDateTime(new Date(seconds * 1000));
+}
+
+function getSnapshotStatusPill(status: OnChainVaultStatus): {
+  label: string;
+  tone: StatusTone;
+} {
+  switch (status) {
+    case 'Active':
+      return { label: 'Active', tone: 'sage' };
+    case 'GracePeriod':
+      return { label: 'GracePeriod', tone: 'amber' };
+    case 'RecoveryEligible':
+      return { label: 'RecoveryEligible', tone: 'amber' };
+    case 'Recovered':
+      return { label: 'Recovered', tone: 'sunken' };
+  }
+}
 
 export function RecoverySettingsPage() {
   const currentDate = useCurrentDate();
@@ -20,13 +45,38 @@ export function RecoverySettingsPage() {
     lastCheckInAt,
     intervalDays,
     graceDays,
+    onChainVaultId,
+    onChainChainId,
+    contractAddress,
+    onChainSnapshot,
+    isOnChainBusy,
+    onChainError,
+    clearOnChainError,
+    activateVaultOnChain,
+    refreshOnChainState,
     recordCheckIn,
     updateSchedule,
   } = useVault();
 
+  const {
+    address,
+    savedAddress,
+    chainId,
+    isMetaMaskInstalled,
+    isConnected,
+    isVerified,
+    isConnecting,
+    error: walletError,
+    connectAndVerify,
+    disconnectWallet,
+    switchToLocalhost,
+    clearError: clearWalletError,
+  } = useWallet();
+
   const [draftInterval, setDraftInterval] = useState<CheckInIntervalDays>(intervalDays);
   const [draftGrace, setDraftGrace] = useState<GracePeriodDays>(graceDays);
   const [savedNotice, setSavedNotice] = useState(false);
+  const [isSwitchingNetwork, setIsSwitchingNetwork] = useState(false);
 
   useEffect(() => {
     setDraftInterval(intervalDays);
@@ -35,6 +85,15 @@ export function RecoverySettingsPage() {
 
   const hasChanges = draftInterval !== intervalDays || draftGrace !== graceDays;
   const beneficiaryFirstName = beneficiary?.name.split(' ')[0] ?? 'your beneficiary';
+  const isWalletMismatch = Boolean(savedAddress && address && !isVerified);
+  const deployedOnCurrentChain = Boolean(getAevumVaultAddress(chainId));
+  const canActivateOnChain =
+    !onChainVaultId &&
+    Boolean(savedAddress) &&
+    isVerified &&
+    isConnected &&
+    deployedOnCurrentChain &&
+    !isOnChainBusy;
 
   const recoverySteps = [
     {
@@ -79,18 +138,43 @@ export function RecoverySettingsPage() {
     },
     {
       label: 'Cancelling needs a wallet confirmation',
-      status: 'Planned',
-      tone: 'sunken',
-      icon: Clock,
+      status: onChainVaultId ? 'Active' : 'Planned',
+      tone: onChainVaultId ? 'sage' : 'sunken',
+      icon: onChainVaultId ? CheckCircle2 : Clock,
     },
   ];
 
-  const handleSave = () => {
+  const handleSave = async () => {
     if (!hasChanges) return;
-    updateSchedule(draftInterval, draftGrace);
+    clearOnChainError();
+    await updateSchedule(draftInterval, draftGrace);
     setSavedNotice(true);
     setTimeout(() => setSavedNotice(false), 3000);
   };
+
+  const isUnsupportedNetwork = Boolean(
+    savedAddress && isVerified && isConnected && !deployedOnCurrentChain
+  );
+
+  const activationHint = !savedAddress || !isVerified
+    ? 'Connect and verify your Vault Ownership Wallet below before activating on-chain.'
+    : !isConnected
+      ? 'Unlock or connect your browser wallet to sign the activation transaction.'
+      : !deployedOnCurrentChain
+        ? `AevumVault is not deployed on ${getChainLabel(chainId)}. Switch MetaMask to a supported network (e.g. Localhost 31337).`
+        : null;
+
+  const handleSwitchToLocalhost = async () => {
+    clearOnChainError();
+    setIsSwitchingNetwork(true);
+    try {
+      await switchToLocalhost();
+    } finally {
+      setIsSwitchingNetwork(false);
+    }
+  };
+
+  const snapshotStatusPill = onChainSnapshot ? getSnapshotStatusPill(onChainSnapshot.status) : null;
 
   return (
     <AppShell title="Recovery Settings">
@@ -160,10 +244,15 @@ export function RecoverySettingsPage() {
             />
             <button
               type="button"
-              onClick={recordCheckIn}
-              className="min-h-[44px] px-5 py-2.5 rounded-control border border-ink text-ink bg-surface font-label text-label hover:bg-sunken transition-colors duration-state-change ease-state-change focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage"
+              disabled={isOnChainBusy}
+              onClick={() => void recordCheckIn()}
+              className="min-h-[44px] px-5 py-2.5 rounded-control border border-ink text-ink bg-surface font-label text-label hover:bg-sunken transition-colors duration-state-change ease-state-change focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage disabled:opacity-60"
             >
-              {checkedIn ? 'Check-in recorded' : "I'm still here"}
+              {isOnChainBusy
+                ? 'Confirming transaction…'
+                : checkedIn
+                  ? 'Check-in recorded'
+                  : "I'm still here"}
             </button>
           </footer>
         </article>
@@ -243,7 +332,292 @@ export function RecoverySettingsPage() {
           </ol>
         </article>
 
-        {/* Card 4: Owner cancellation safeguards */}
+        {/* Card 4: Vault Ownership Wallet */}
+        <article className="bg-surface border border-border rounded-card p-6 sm:p-card shadow-card flex flex-col gap-md">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h2 className="font-body text-card-title text-ink">Vault Ownership Wallet</h2>
+              <p className="font-body text-body text-ink-secondary mt-1 text-pretty">
+                Link an Ethereum-compatible wallet by signing a free verification message. No gas fee or transaction is required.
+              </p>
+            </div>
+
+            <StatusPill
+              tone={isWalletMismatch ? 'amber' : isVerified && savedAddress ? 'sage' : 'sunken'}
+              icon={isWalletMismatch ? AlertCircle : isVerified && savedAddress ? CheckCircle2 : Wallet}
+              label={
+                isWalletMismatch
+                  ? 'Mismatch — re-verify'
+                  : isVerified && savedAddress
+                    ? 'Verified'
+                    : 'Not linked'
+              }
+            />
+          </div>
+
+          {(savedAddress || address || chainId !== null) && (
+            <dl className="p-4 rounded-control bg-sunken/70 border border-border flex flex-col gap-2.5">
+              <div className="flex flex-wrap items-baseline justify-between gap-2">
+                <dt className="font-caption text-caption uppercase text-ink-secondary">
+                  Linked wallet
+                </dt>
+                <dd className="font-mono text-[13px] text-ink break-all">
+                  {savedAddress ?? 'Not linked'}
+                </dd>
+              </div>
+
+              {isWalletMismatch && address && (
+                <div className="flex flex-wrap items-baseline justify-between gap-2 pt-2 border-t border-border/70">
+                  <dt className="font-caption text-caption uppercase text-ink-secondary">
+                    Connected wallet
+                  </dt>
+                  <dd className="font-mono text-[13px] text-ink break-all">{address}</dd>
+                </div>
+              )}
+
+              {(isConnected || chainId !== null) && (
+                <div className="flex flex-wrap items-baseline justify-between gap-2 pt-2 border-t border-border/70">
+                  <dt className="font-caption text-caption uppercase text-ink-secondary">
+                    Network
+                  </dt>
+                  <dd className="font-body text-label text-ink tabular-nums">
+                    {getChainLabel(chainId)}
+                  </dd>
+                </div>
+              )}
+            </dl>
+          )}
+
+          {!isMetaMaskInstalled && !walletError && (
+            <div
+              role="status"
+              className="p-3.5 rounded-control bg-sunken border border-border flex items-start gap-2.5 text-ink-secondary"
+            >
+              <AlertCircle className="w-4 h-4 text-amber shrink-0 mt-0.5" strokeWidth={1.75} />
+              <span className="font-body text-label text-ink">
+                No browser wallet detected. Install MetaMask or another EIP-1193 wallet extension to verify ownership.
+              </span>
+            </div>
+          )}
+
+          {walletError && (
+            <div
+              role="alert"
+              className="p-3.5 rounded-control bg-sunken border border-clay/40 flex items-start justify-between gap-3 text-clay"
+            >
+              <div className="flex items-start gap-2.5">
+                <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" strokeWidth={1.75} />
+                <span className="font-label text-label">{walletError}</span>
+              </div>
+              <button
+                type="button"
+                onClick={clearWalletError}
+                className="font-label text-caption text-ink-secondary hover:text-ink shrink-0"
+              >
+                Dismiss
+              </button>
+            </div>
+          )}
+
+          <footer className="pt-4 border-t border-border flex flex-wrap items-center justify-end gap-3">
+            {savedAddress && (
+              <button
+                type="button"
+                disabled={isConnecting}
+                onClick={() => void disconnectWallet()}
+                className="min-h-[44px] px-4 py-2 rounded-control border border-border bg-surface text-ink font-label text-label hover:bg-sunken transition-colors duration-state-change ease-state-change focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage disabled:opacity-60"
+              >
+                Disconnect
+              </button>
+            )}
+
+            {(!savedAddress || isWalletMismatch) && (
+              <button
+                type="button"
+                disabled={isConnecting || !isMetaMaskInstalled}
+                onClick={() => void connectAndVerify()}
+                className="min-h-[44px] px-5 py-2.5 rounded-control bg-ink text-surface font-label text-label inline-flex items-center gap-2 hover:bg-ink/90 transition-colors duration-state-change ease-state-change focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage focus-visible:ring-offset-2 focus-visible:ring-offset-surface disabled:bg-sunken disabled:text-ink-secondary disabled:border disabled:border-border disabled:cursor-not-allowed"
+              >
+                <Wallet className="w-4 h-4" strokeWidth={1.75} />
+                <span>
+                  {isConnecting
+                    ? 'Verifying signature…'
+                    : isWalletMismatch
+                      ? 'Re-verify Wallet'
+                      : 'Connect & Verify Wallet'}
+                </span>
+              </button>
+            )}
+          </footer>
+        </article>
+
+        {/* Card 5: On-Chain Vault Protection */}
+        <article className="bg-surface border border-border rounded-card p-6 sm:p-card shadow-card flex flex-col gap-md">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h2 className="font-body text-card-title text-ink">On-Chain Vault Protection</h2>
+              <p className="font-body text-body text-ink-secondary mt-1 text-pretty">
+                {onChainVaultId
+                  ? 'Your continuity schedule and deadlines are anchored to the AevumVault smart contract.'
+                  : 'Anchor your vault continuity schedule on-chain so check-ins and recovery timing are enforced by AevumVault.sol.'}
+              </p>
+            </div>
+
+            <StatusPill
+              tone={onChainVaultId ? 'sage' : 'sunken'}
+              icon={onChainVaultId ? ShieldCheck : Clock}
+              label={onChainVaultId ? 'Protected On-Chain' : 'Draft (Off-chain)'}
+            />
+          </div>
+
+          {!onChainVaultId ? (
+            <>
+              <div className="p-4 rounded-control bg-sunken/70 border border-border flex flex-col gap-1.5">
+                <span className="font-caption text-caption uppercase text-ink-secondary">
+                  Privacy-preserving on-chain record
+                </span>
+                <p className="font-body text-label text-ink-secondary text-pretty">
+                  Only your hashed vault ID, owner and beneficiary wallet addresses, check-in interval ({draftInterval} days), grace period ({draftGrace} days), and check-in timestamps are stored on-chain. No personal details, files, or keys ever leave your vault.
+                </p>
+              </div>
+
+              {activationHint && (
+                <div
+                  role="status"
+                  className="p-3.5 rounded-control bg-sunken border border-border flex flex-wrap items-center justify-between gap-3"
+                >
+                  <div className="flex items-start gap-2.5 flex-1 min-w-[220px]">
+                    <AlertCircle className="w-4 h-4 text-amber shrink-0 mt-0.5" strokeWidth={1.75} />
+                    <span className="font-body text-label text-ink">{activationHint}</span>
+                  </div>
+                  {isUnsupportedNetwork && (
+                    <button
+                      type="button"
+                      disabled={isSwitchingNetwork}
+                      onClick={() => void handleSwitchToLocalhost()}
+                      className="min-h-[36px] px-3.5 py-1.5 rounded-control border border-ink bg-surface text-ink font-label text-label hover:bg-sunken transition-colors duration-state-change ease-state-change focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage disabled:opacity-60 shrink-0"
+                    >
+                      {isSwitchingNetwork
+                        ? 'Switching network…'
+                        : 'Switch to Hardhat Local (31337)'}
+                    </button>
+                  )}
+                </div>
+              )}
+            </>
+          ) : (
+            <dl className="p-4 rounded-control bg-sunken/70 border border-border flex flex-col gap-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <dt className="font-caption text-caption uppercase text-ink-secondary">
+                  On-chain status
+                </dt>
+                <dd>
+                  {snapshotStatusPill ? (
+                    <StatusPill tone={snapshotStatusPill.tone} label={snapshotStatusPill.label} />
+                  ) : (
+                    <span className="font-body text-label text-ink-secondary">
+                      Switch wallet to {getChainLabel(onChainChainId)} to read live state
+                    </span>
+                  )}
+                </dd>
+              </div>
+
+              <div className="flex flex-wrap items-baseline justify-between gap-2 pt-2 border-t border-border/70">
+                <dt className="font-caption text-caption uppercase text-ink-secondary">
+                  Contract address
+                </dt>
+                <dd className="font-mono text-[13px] text-ink break-all">
+                  {contractAddress ?? '—'}
+                </dd>
+              </div>
+
+              <div className="flex flex-wrap items-baseline justify-between gap-2 pt-2 border-t border-border/70">
+                <dt className="font-caption text-caption uppercase text-ink-secondary">
+                  Network
+                </dt>
+                <dd className="font-body text-label text-ink tabular-nums">
+                  {getChainLabel(onChainChainId)}
+                </dd>
+              </div>
+
+              <div className="flex flex-wrap items-baseline justify-between gap-2 pt-2 border-t border-border/70">
+                <dt className="font-caption text-caption uppercase text-ink-secondary">
+                  On-chain vault ID
+                </dt>
+                <dd className="font-mono text-[12px] text-ink-secondary break-all">
+                  {formatShortAddress(onChainVaultId)}
+                </dd>
+              </div>
+
+              {onChainSnapshot && (
+                <>
+                  <div className="flex flex-wrap items-baseline justify-between gap-2 pt-2 border-t border-border/70">
+                    <dt className="font-caption text-caption uppercase text-ink-secondary">
+                      Check-in deadline
+                    </dt>
+                    <dd className="font-body text-label text-ink tabular-nums">
+                      {formatUnixTimestamp(onChainSnapshot.checkInDeadline)}
+                    </dd>
+                  </div>
+
+                  <div className="flex flex-wrap items-baseline justify-between gap-2 pt-2 border-t border-border/70">
+                    <dt className="font-caption text-caption uppercase text-ink-secondary">
+                      Recovery eligible
+                    </dt>
+                    <dd className="font-body text-label text-ink tabular-nums">
+                      {formatUnixTimestamp(onChainSnapshot.recoveryEligibleAt)}
+                    </dd>
+                  </div>
+                </>
+              )}
+            </dl>
+          )}
+
+          {onChainError && (
+            <div
+              role="alert"
+              className="p-3.5 rounded-control bg-sunken border border-clay/40 flex items-start justify-between gap-3 text-clay"
+            >
+              <div className="flex items-start gap-2.5">
+                <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" strokeWidth={1.75} />
+                <span className="font-label text-label">{onChainError}</span>
+              </div>
+              <button
+                type="button"
+                onClick={clearOnChainError}
+                className="font-label text-caption text-ink-secondary hover:text-ink shrink-0"
+              >
+                Dismiss
+              </button>
+            </div>
+          )}
+
+          <footer className="pt-4 border-t border-border flex flex-wrap items-center justify-end gap-3">
+            {!onChainVaultId ? (
+              <button
+                type="button"
+                disabled={!canActivateOnChain}
+                onClick={() => void activateVaultOnChain()}
+                className="min-h-[44px] px-5 py-2.5 rounded-control bg-ink text-surface font-label text-label inline-flex items-center gap-2 hover:bg-ink/90 transition-colors duration-state-change ease-state-change focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage focus-visible:ring-offset-2 focus-visible:ring-offset-surface disabled:bg-sunken disabled:text-ink-secondary disabled:border disabled:border-border disabled:cursor-not-allowed"
+              >
+                <ShieldCheck className="w-4 h-4" strokeWidth={1.75} />
+                <span>{isOnChainBusy ? 'Activating on-chain…' : 'Activate Vault On-Chain'}</span>
+              </button>
+            ) : (
+              <button
+                type="button"
+                disabled={isOnChainBusy}
+                onClick={() => void refreshOnChainState()}
+                className="min-h-[44px] px-4 py-2 rounded-control border border-ink bg-surface text-ink font-label text-label inline-flex items-center gap-2 hover:bg-sunken transition-colors duration-state-change ease-state-change focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage disabled:opacity-60"
+              >
+                <RefreshCw className="w-4 h-4" strokeWidth={1.75} />
+                <span>Refresh On-Chain State</span>
+              </button>
+            )}
+          </footer>
+        </article>
+
+        {/* Card 6: Owner cancellation safeguards */}
         <article className="bg-surface border border-border rounded-card p-6 sm:p-card shadow-card flex flex-col gap-md">
           <h2 className="font-body text-card-title text-ink">Owner cancellation safeguards</h2>
 
@@ -262,18 +636,18 @@ export function RecoverySettingsPage() {
 
         {/* Footer: Save changes */}
         <div className="pt-2 flex items-center justify-end gap-4">
-          {savedNotice && (
+          {savedNotice && !onChainError && (
             <span className="font-label text-label text-sage-deep" role="status">
               Changes saved
             </span>
           )}
           <button
             type="button"
-            disabled={!hasChanges}
-            onClick={handleSave}
+            disabled={!hasChanges || isOnChainBusy}
+            onClick={() => void handleSave()}
             className="min-h-[44px] px-5 py-2.5 rounded-control bg-ink text-surface font-label text-label hover:bg-ink/90 transition-colors duration-state-change ease-state-change focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage focus-visible:ring-offset-2 focus-visible:ring-offset-canvas disabled:bg-sunken disabled:text-ink-secondary disabled:border disabled:border-border disabled:cursor-not-allowed"
           >
-            Save changes
+            {isOnChainBusy && hasChanges ? 'Updating schedule…' : 'Save changes'}
           </button>
         </div>
       </div>

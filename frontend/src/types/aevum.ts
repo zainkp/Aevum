@@ -33,6 +33,24 @@ export interface Beneficiary {
   personalNote?: string;
   invitedDate: string;
   status: BeneficiaryStatus;
+  walletAddress?: string | null;
+  isSyncedOnChain?: boolean;
+}
+
+export type OnChainVaultStatus = 'Active' | 'GracePeriod' | 'RecoveryEligible' | 'Recovered';
+
+export interface OnChainVaultSnapshot {
+  owner: string;
+  beneficiary: string;
+  createdAt: number;
+  lastCheckIn: number;
+  checkInInterval: number;
+  gracePeriod: number;
+  recovered: boolean;
+  recoveredAt: number;
+  status: OnChainVaultStatus;
+  checkInDeadline: number;
+  recoveryEligibleAt: number;
 }
 
 export type ActivityCategory = 'Check-ins' | 'Vault changes' | 'Recovery';
