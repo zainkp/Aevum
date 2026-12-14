@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import {
   DEFAULT_CHECK_IN_INTERVAL_DAYS,
   DEFAULT_GRACE_PERIOD_DAYS,
@@ -48,6 +48,9 @@ import { useAuth } from './AuthContext';
 
 interface VaultContextValue {
   vaultId: string | null;
+  vaultIdentityReady: boolean;
+  retryVaultLookup: () => void;
+  resolveOrCreateVaultId: (ownerId: string) => Promise<string>;
   hasVault: boolean;
   loading: boolean;
   error: string | null;
@@ -110,6 +113,8 @@ export function VaultProvider({ children }: { children: ReactNode }) {
   const userId = user?.id ?? null;
 
   const [vaultId, setVaultId] = useState<string | null>(null);
+  const [resolvedOwner, setResolvedOwner] = useState<string | null>(null);
+  const [lookupAttempt, setLookupAttempt] = useState(0);
   const [hasVault, setHasVault] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -163,6 +168,7 @@ export function VaultProvider({ children }: { children: ReactNode }) {
     pendingBeneficiarySaveRef.current = null;
     pendingAssetIdsRef.current.clear();
     setVaultId(null);
+    setResolvedOwner(null);
     setHasVault(false);
     setError(null);
     setAssets([]);
@@ -197,6 +203,9 @@ export function VaultProvider({ children }: { children: ReactNode }) {
     fetchUserVaultBundle(userId)
       .then(async (bundle) => {
         if (cancelled) return;
+        // An explicit action can create a vault while the initial read is in flight.
+        if (vaultIdRef.current && vaultIdRef.current !== bundle.vaultId) return;
+        setResolvedOwner(userId);
         vaultIdRef.current = bundle.vaultId;
         onChainVaultIdRef.current = bundle.onChainVaultId;
         onChainChainIdRef.current = bundle.onChainChainId;
@@ -243,9 +252,10 @@ export function VaultProvider({ children }: { children: ReactNode }) {
     return () => {
       cancelled = true;
     };
-  }, [userId]);
+  }, [userId, lookupAttempt]);
 
-  const resolveOrCreateVaultId = async (ownerId: string): Promise<string> => {
+  const resolveOrCreateVaultId = useCallback(async (ownerId: string): Promise<string> => {
+    if (userIdRef.current !== ownerId) throw new Error('Account changed.');
     if (vaultIdRef.current) {
       return vaultIdRef.current;
     }
@@ -259,8 +269,9 @@ export function VaultProvider({ children }: { children: ReactNode }) {
       checklistDismissed: checklistDismissedRef.current,
     })
       .then((id) => {
-        if (userIdRef.current === ownerId) {
+        if (userIdRef.current === ownerId && pendingVaultPromiseRef.current === promise) {
           vaultIdRef.current = id;
+          setResolvedOwner(ownerId);
           setVaultId(id);
           setHasVault(true);
         }
@@ -274,7 +285,7 @@ export function VaultProvider({ children }: { children: ReactNode }) {
 
     pendingVaultPromiseRef.current = promise;
     return promise;
-  };
+  }, []);
 
   const appendOptimisticEvent = (input: CreateActivityEventInput): string => {
     const now = new Date();
@@ -479,6 +490,7 @@ export function VaultProvider({ children }: { children: ReactNode }) {
     const tempId = `temp-asset-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
     const optimisticAsset: VaultAsset = {
       ...assetInput,
+      encryptionVersion: null,
       id: tempId,
       updated: todayLabel,
     };
@@ -524,6 +536,7 @@ export function VaultProvider({ children }: { children: ReactNode }) {
   };
 
   const updateAsset = (id: string, patch: Partial<VaultAsset>) => {
+    if (assets.find((asset) => asset.id === id)?.encryptionVersion !== null) return;
     const todayLabel = formatShortDate(new Date());
     setAssets((prev) =>
       prev.map((a) => (a.id === id ? { ...a, ...patch, updated: todayLabel } : a))
@@ -553,6 +566,7 @@ export function VaultProvider({ children }: { children: ReactNode }) {
 
   const deleteAsset = (id: string) => {
     const target = assets.find((a) => a.id === id);
+    if (target?.encryptionVersion !== null) return;
     setAssets((prev) => prev.filter((a) => a.id !== id));
 
     const eventInput: CreateActivityEventInput | null = target
@@ -938,6 +952,9 @@ export function VaultProvider({ children }: { children: ReactNode }) {
     <VaultContext.Provider
       value={{
         vaultId,
+        vaultIdentityReady: !!userId && resolvedOwner === userId,
+        retryVaultLookup: () => setLookupAttempt((attempt) => attempt + 1),
+        resolveOrCreateVaultId,
         hasVault,
         loading,
         error,

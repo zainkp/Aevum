@@ -8,6 +8,8 @@ import {
 } from 'lucide-react';
 import { NavLink, useLocation } from 'react-router-dom';
 import { useVault } from '../context/VaultContext';
+import { useEncryption } from '../context/EncryptionContext';
+import { encryptionLabel } from './VaultEncryptionControls';
 import { OpenDialMark } from './DialMark';
 
 interface SidebarProps {
@@ -26,6 +28,7 @@ const NAV_ITEMS = [
 export function Sidebar({ mobileOpen, onCloseMobile }: SidebarProps) {
   const { pathname } = useLocation();
   const { hasVault } = useVault();
+  const { status } = useEncryption();
 
   const isNavActive = (prefix: string) => {
     if (prefix === '/') return pathname === '/';
@@ -108,12 +111,12 @@ export function Sidebar({ mobileOpen, onCloseMobile }: SidebarProps) {
           <div className="flex items-start gap-2.5 mb-2.5">
             <Clock className="w-3.5 h-3.5 text-ink-secondary shrink-0 mt-1" strokeWidth={1.75} />
             <p className="font-body text-caption text-ink-secondary leading-relaxed">
-              {hasVault ? 'Vault draft · Active session' : 'No vault created yet'}
+              {hasVault ? 'Signed in to Aevum' : 'No vault created yet'}
             </p>
           </div>
           <div className="inline-flex items-center px-2.5 py-1 rounded-control bg-sunken border border-border">
             <span className="font-body text-caption text-ink-secondary">
-              Protection: not yet enabled
+              Encryption · {encryptionLabel(status)}
             </span>
           </div>
         </div>

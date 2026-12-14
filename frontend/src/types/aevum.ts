@@ -12,6 +12,7 @@ export interface AssetAttachment {
 
 export interface VaultAsset {
   id: string;
+  encryptionVersion?: number | null;
   title: string;
   category: AssetCategory;
   sharedWithMeera: boolean;

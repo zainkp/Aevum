@@ -11,6 +11,8 @@ import {
 import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
+import { useEncryption } from '../context/EncryptionContext';
+import { VaultEncryptionControls } from './VaultEncryptionControls';
 import { useVault } from '../context/VaultContext';
 import { useWallet } from '../context/WalletContext';
 import { formatShortAddress, getChainLabel } from '../services/walletService';
@@ -23,6 +25,7 @@ interface TopbarProps {
 export function Topbar({ title, onOpenMobileNav }: TopbarProps) {
   const navigate = useNavigate();
   const { profile, signOut } = useAuth();
+  const { lockVault } = useEncryption();
   const { beneficiary } = useVault();
   const {
     address,
@@ -76,6 +79,7 @@ export function Topbar({ title, onOpenMobileNav }: TopbarProps) {
   }, []);
 
   const handleLogout = async () => {
+    lockVault();
     setSignOutError(null);
     setSigningOut(true);
     const result = await signOut();
@@ -114,7 +118,8 @@ export function Topbar({ title, onOpenMobileNav }: TopbarProps) {
           <h1 className="font-title text-section-title text-ink truncate">{title}</h1>
         </div>
 
-        <div ref={actionsRef} className="flex items-center gap-2 sm:gap-md shrink-0 relative">
+        <div ref={actionsRef} className="flex items-center gap-0.5 sm:gap-2 xl:gap-md shrink-0 relative">
+          <VaultEncryptionControls compact />
           {/* Wallet Pill / Connect Button */}
           {savedAddress ? (
             <button
@@ -125,6 +130,7 @@ export function Topbar({ title, onOpenMobileNav }: TopbarProps) {
                 setWalletOpen((prev) => !prev);
               }}
               aria-expanded={walletOpen}
+              aria-label={`Wallet ${formatShortAddress(isMismatch ? address : savedAddress)}`}
               aria-haspopup="menu"
               className={`min-h-[40px] sm:min-h-[44px] px-3 py-1.5 rounded-control border font-label text-label inline-flex items-center gap-2 transition-colors duration-state-change ease-state-change focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage ${
                 isMismatch
@@ -137,7 +143,7 @@ export function Topbar({ title, onOpenMobileNav }: TopbarProps) {
               ) : (
                 <CheckCircle2 className="w-4 h-4 text-sage-deep shrink-0" strokeWidth={1.75} />
               )}
-              <span className="tabular-nums font-mono text-[13px]">
+              <span className="hidden sm:inline tabular-nums font-mono text-[13px]">
                 {formatShortAddress(isMismatch ? address : savedAddress)}
               </span>
             </button>
@@ -146,6 +152,7 @@ export function Topbar({ title, onOpenMobileNav }: TopbarProps) {
               type="button"
               disabled={isConnecting}
               onClick={handleConnectClick}
+              aria-label="Connect Wallet"
               className="min-h-[40px] sm:min-h-[44px] px-3 py-1.5 rounded-control border border-border bg-surface text-ink font-label text-label inline-flex items-center gap-2 hover:bg-sunken transition-colors duration-state-change ease-state-change focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage disabled:opacity-60 whitespace-nowrap"
             >
               <Wallet className="w-4 h-4 text-ink-secondary shrink-0" strokeWidth={1.75} />
@@ -291,7 +298,7 @@ export function Topbar({ title, onOpenMobileNav }: TopbarProps) {
             <span className="w-8 h-8 rounded-full bg-sunken border border-border flex items-center justify-center font-label text-caption text-ink">
               {displayInitials}
             </span>
-            <span className="hidden sm:inline font-label text-label text-ink max-w-[180px] truncate">
+            <span className="hidden md:inline font-label text-label text-ink max-w-[120px] xl:max-w-[180px] truncate">
               {displayName}
             </span>
             <ChevronDown className="hidden sm:block w-4 h-4 text-ink-secondary" strokeWidth={1.75} />

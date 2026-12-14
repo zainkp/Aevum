@@ -12,6 +12,7 @@ import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { AppShell } from '../components/AppShell';
 import { EmptyDialIllustration } from '../components/DialMark';
 import { StatusPill } from '../components/StatusPill';
+import { VaultEncryptionControls } from '../components/VaultEncryptionControls';
 import { ASSET_CATEGORIES, ASSET_CATEGORY_MAP } from '../config/assetCategories';
 import { useVault } from '../context/VaultContext';
 import type { AssetCategory } from '../types/aevum';
@@ -94,6 +95,8 @@ export function MyVaultPage() {
             </span>
           </div>
 
+          <VaultEncryptionControls />
+
           <section
             aria-label="Empty vault state"
             className="bg-surface border border-border rounded-card px-6 sm:px-card py-[64px] shadow-card flex flex-col items-center text-center"
@@ -161,6 +164,8 @@ export function MyVaultPage() {
             <span>Add an asset</span>
           </Link>
         </section>
+
+        <VaultEncryptionControls />
 
         {/* Category Tabs + Search Field */}
         <section
@@ -302,7 +307,9 @@ export function MyVaultPage() {
                   {selectedAsset.title}
                 </h2>
                 <p className="font-body text-body text-ink-secondary mt-3 text-pretty">
-                  {selectedAsset.description || 'No description added yet.'}
+                  {selectedAsset.encryptionVersion === null
+                    ? selectedAsset.description || 'No description added yet.'
+                    : 'Viewing and editing encrypted assets is unavailable in this version.'}
                 </p>
               </div>
 
@@ -320,14 +327,14 @@ export function MyVaultPage() {
                 </div>
               )}
 
-              <div>
+              {selectedAsset.encryptionVersion === null && <div>
                 <span className="font-caption text-caption uppercase text-ink-secondary block mb-1.5">
                   Continuity note
                 </span>
                 <p className="font-body text-body text-ink-secondary text-pretty">
                   {selectedAsset.note || 'No instruction note added.'}
                 </p>
-              </div>
+              </div>}
 
               <div className="pt-4 border-t border-border flex flex-col gap-3">
                 <div className="flex items-baseline justify-between gap-3">
@@ -342,8 +349,7 @@ export function MyVaultPage() {
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <StatusPill
                     tone="sunken"
-                    icon={Lock}
-                    label="Protection: not yet enabled"
+                    label={selectedAsset.encryptionVersion === null ? 'Legacy · Unencrypted' : 'Encrypted · Read only'}
                   />
                   <span className="font-caption text-caption uppercase text-ink-secondary tabular-nums">
                     Updated {selectedAsset.updated}
@@ -351,7 +357,7 @@ export function MyVaultPage() {
                 </div>
               </div>
 
-              <footer className="pt-4 border-t border-border flex items-center justify-between gap-3">
+              {selectedAsset.encryptionVersion === null && <footer className="pt-4 border-t border-border flex items-center justify-between gap-3">
                 <button
                   type="button"
                   onClick={() => navigate(`/vault/new?edit=${encodeURIComponent(selectedAsset.id)}`)}
@@ -369,7 +375,7 @@ export function MyVaultPage() {
                   <Trash2 className="w-4 h-4 text-clay" strokeWidth={1.75} />
                   <span>Delete</span>
                 </button>
-              </footer>
+              </footer>}
             </aside>
           )}
         </section>

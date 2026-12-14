@@ -3,7 +3,6 @@ import {
   ArrowLeft,
   FileText,
   Info,
-  Lock,
   UploadCloud,
 } from 'lucide-react';
 import { useRef, useState, type ChangeEvent } from 'react';
@@ -12,7 +11,7 @@ import { AppShell } from '../components/AppShell';
 import { StatusPill } from '../components/StatusPill';
 import { ASSET_CATEGORIES, ASSET_CATEGORY_MAP } from '../config/assetCategories';
 import { useVault } from '../context/VaultContext';
-import type { AssetAttachment, AssetCategory } from '../types/aevum';
+import type { AssetAttachment, AssetCategory, VaultAsset } from '../types/aevum';
 
 function formatBytes(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
@@ -22,12 +21,30 @@ function formatBytes(bytes: number): string {
 }
 
 export function AddAssetPage() {
-  const navigate = useNavigate();
   const [searchParams] = useSearchParams();
-  const { assets, beneficiary, intervalDays, graceDays, addAsset, updateAsset } = useVault();
-
+  const { assets, loading, vaultIdentityReady } = useVault();
   const editId = searchParams.get('edit');
   const existingAsset = editId ? assets.find((a) => a.id === editId) : undefined;
+  // Deep links must resolve to a legacy row before the editable form mounts.
+  if (editId && (!vaultIdentityReady || existingAsset?.encryptionVersion !== null)) {
+    const message = loading ? 'Loading asset…' : existingAsset
+      ? 'Encrypted assets cannot be edited in this version.' : 'This asset is unavailable.';
+    return (
+      <AppShell title="Edit asset">
+        <div className="max-w-[952px] mx-auto font-body text-body text-ink-secondary">
+          <p>{message}</p>
+          <Link className="inline-block mt-4 font-label text-label text-ink underline" to="/vault">Back to My Vault</Link>
+        </div>
+      </AppShell>
+    );
+  }
+  return <AssetForm key={editId} existingAsset={existingAsset} />;
+}
+
+function AssetForm({ existingAsset }: { existingAsset?: VaultAsset }) {
+  const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
+  const { beneficiary, intervalDays, graceDays, addAsset, updateAsset } = useVault();
   const paramCategory = searchParams.get('category') as AssetCategory | null;
 
   const initialCategory: AssetCategory =
@@ -381,9 +398,9 @@ export function AddAssetPage() {
               </div>
 
               <div className="pt-4 border-t border-border flex flex-wrap items-center justify-between gap-4">
-                <StatusPill tone="sunken" icon={Lock} label="Protection: not yet enabled" />
+                <StatusPill tone="sunken" label="Unencrypted entry" />
                 <span className="font-label text-label text-ink-secondary">
-                  Encryption and anchoring will be enabled later.
+                  This form saves metadata without encryption, even with a vault passphrase.
                 </span>
               </div>
             </div>

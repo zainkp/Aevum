@@ -2,6 +2,7 @@ import { AlertCircle, CheckCircle2, Clock, RefreshCw, ShieldCheck, Wallet } from
 import { useEffect, useState } from 'react';
 import { AppShell } from '../components/AppShell';
 import { CheckInTimeline } from '../components/CheckInTimeline';
+import { VaultEncryptionControls } from '../components/VaultEncryptionControls';
 import { StatusPill, type StatusTone } from '../components/StatusPill';
 import {
   CHECK_IN_INTERVAL_OPTIONS,
@@ -331,6 +332,8 @@ export function RecoverySettingsPage() {
             ))}
           </ol>
         </article>
+
+        <VaultEncryptionControls />
 
         {/* Card 4: Vault Ownership Wallet */}
         <article className="bg-surface border border-border rounded-card p-6 sm:p-card shadow-card flex flex-col gap-md">

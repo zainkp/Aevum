@@ -6,6 +6,9 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc -b && vite build",
+    "test:crypto": "node --test test/crypto.test.mjs",
+    "test:persistence": "node --test test/cryptoPersistence.test.mjs",
+    "test:session": "node --test test/encryptionSession.test.mjs test/vaultService.test.mjs",
     "preview": "vite preview"
   },
   "dependencies": {

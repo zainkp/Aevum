@@ -1,6 +1,7 @@
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { ProtectedRoute, PublicOnlyRoute } from './components/RouteGuards';
 import { AuthProvider } from './context/AuthContext';
+import { EncryptionProvider } from './context/EncryptionContext';
 import { VaultProvider } from './context/VaultContext';
 import { WalletProvider } from './context/WalletContext';
 import { ActivityPage } from './pages/ActivityPage';
@@ -32,7 +33,7 @@ export function App() {
               <Route path="/reset-password" element={<ResetPasswordPage />} />
 
               {/* Protected application routes */}
-              <Route element={<ProtectedRoute />}>
+              <Route element={<EncryptionProvider><ProtectedRoute /></EncryptionProvider>}>
                 <Route path="/" element={<OverviewPage />} />
                 <Route path="/vault" element={<MyVaultPage />} />
                 <Route path="/vault/new" element={<AddAssetPage />} />
