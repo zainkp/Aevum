@@ -9,6 +9,7 @@
     "test:crypto": "node --test test/crypto.test.mjs",
     "test:persistence": "node --test test/cryptoPersistence.test.mjs",
     "test:session": "node --test test/encryptionSession.test.mjs test/vaultService.test.mjs",
+    "test:ipfs": "node --test test/ipfsService.test.mjs",
     "preview": "vite preview"
   },
   "dependencies": {

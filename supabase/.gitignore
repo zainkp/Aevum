@@ -1,0 +1,13 @@
+# Supabase
+.branches
+.temp
+.cache/
+signing_keys.json
+functions/**/secrets.*
+!functions/**/secrets.example
+functions/**/.secrets*
+
+# dotenvx
+.env.keys
+.env.local
+.env.*.local

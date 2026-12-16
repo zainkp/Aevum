@@ -1,0 +1,9 @@
+{
+  "workspace": [],
+  "nodeModulesDir": "none",
+  "imports": {
+    "@supabase/supabase-js": "npm:@supabase/supabase-js@2.120.0",
+    "@supabase/supabase-js/cors": "npm:@supabase/supabase-js@2.120.0/cors"
+  },
+  "fmt": { "singleQuote": true, "lineWidth": 105 }
+}
