@@ -17,6 +17,7 @@ import { AppShell } from '../components/AppShell';
 import { BeneficiaryDialog } from '../components/BeneficiaryDialog';
 import { StatusPill } from '../components/StatusPill';
 import { useVault } from '../context/VaultContext';
+import { sharingPending } from '../services/assetContent';
 import { useWallet } from '../context/WalletContext';
 import { formatShortAddress } from '../services/walletService';
 
@@ -57,8 +58,9 @@ export function BeneficiariesPage() {
   const [note, setNote] = useState('');
   const [acknowledged, setAcknowledged] = useState(false);
 
-  const sharedAssets = assets.filter((a) => a.sharedWithMeera);
-  const privateCount = assets.length - sharedAssets.length;
+  const sharedAssets = assets.filter((a) => a.sharedWithMeera && !a.isDraft && a.encryptionVersion === null);
+  const pendingCount = assets.filter(sharingPending).length;
+  const privateCount = assets.filter((a) => !a.sharedWithMeera).length;
 
   const validateInlineWallet = (raw: string): string | null | undefined => {
     const trimmed = raw.trim();
@@ -407,7 +409,7 @@ export function BeneficiariesPage() {
                   What {firstName} can access
                 </h2>
                 <p className="font-caption text-caption uppercase text-ink-secondary mt-1 tabular-nums">
-                  {sharedAssets.length} of {assets.length} assets shared after a recovery
+                  {sharedAssets.length} legacy assets marked for sharing
                 </p>
               </div>
               <Link
@@ -419,9 +421,15 @@ export function BeneficiariesPage() {
               </Link>
             </div>
 
+            {pendingCount > 0 && (
+              <p className="font-body text-label text-ink-secondary">
+                Beneficiary key enrollment is pending for {pendingCount} encrypted {pendingCount === 1 ? 'asset' : 'assets'}.
+                Only you can decrypt them.
+              </p>
+            )}
             {sharedAssets.length === 0 ? (
               <p className="font-body text-body text-ink-secondary py-4">
-                No assets are currently shared with {firstName}. You can toggle sharing on any asset inside My Vault.
+                No legacy assets are currently marked for sharing with {firstName}.
               </p>
             ) : (
               <ul className="divide-y divide-border/70">

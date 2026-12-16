@@ -8,13 +8,15 @@ import {
   Users,
 } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
-import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { AppShell } from '../components/AppShell';
 import { EmptyDialIllustration } from '../components/DialMark';
 import { StatusPill } from '../components/StatusPill';
 import { VaultEncryptionControls } from '../components/VaultEncryptionControls';
 import { ASSET_CATEGORIES, ASSET_CATEGORY_MAP } from '../config/assetCategories';
 import { useVault } from '../context/VaultContext';
+import { useEncryption } from '../context/EncryptionContext';
+import { sharingPending, storageLabel } from '../services/assetContent';
 import type { AssetCategory } from '../types/aevum';
 
 type TabId = 'All' | AssetCategory;
@@ -24,7 +26,18 @@ const CATEGORY_IDS = ASSET_CATEGORIES.map((c) => c.id);
 export function MyVaultPage() {
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
-  const { assets, beneficiary, deleteAsset } = useVault();
+  const { beneficiary, deleteAsset } = useVault();
+  const { visibleAssets: assets, status } = useEncryption();
+  const { state } = useLocation();
+  const [notice, setNotice] = useState(state?.completed ? state.activitySaved === false
+    ? 'Completed · Encrypted asset saved. Activity could not be recorded.'
+    : 'Completed · Encrypted asset saved.' : '');
+  useEffect(() => {
+    if (!notice) return;
+    if (state?.completed) navigate('/vault', { replace: true, state: null });
+    const timer = setTimeout(() => setNotice(''), 8000);
+    return () => clearTimeout(timer);
+  }, [notice, state, navigate]);
 
   const initialCatParam = searchParams.get('category');
   const initialCategory: TabId =
@@ -35,6 +48,9 @@ export function MyVaultPage() {
   const [activeCategory, setActiveCategory] = useState<TabId>(initialCategory);
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedId, setSelectedId] = useState<string>(assets[0]?.id ?? '');
+  useEffect(() => {
+    if (status !== 'unlocked') setSearchQuery('');
+  }, [status]);
 
   useEffect(() => {
     const param = searchParams.get('category');
@@ -72,6 +88,7 @@ export function MyVaultPage() {
 
   const selectedAsset =
     filteredAssets.find((a) => a.id === selectedId) ?? filteredAssets[0] ?? null;
+  const readable = selectedAsset?.encryptionVersion === null || selectedAsset?.metadataState === 'unlocked';
 
   const beneficiaryFirstName = beneficiary?.name.split(' ')[0] ?? 'your beneficiary';
 
@@ -165,6 +182,7 @@ export function MyVaultPage() {
           </Link>
         </section>
 
+        {notice && <p role="status" className="font-body text-label text-ink-secondary">{notice}</p>}
         <VaultEncryptionControls />
 
         {/* Category Tabs + Search Field */}
@@ -266,19 +284,19 @@ export function MyVaultPage() {
                               {asset.title}
                             </p>
                             <p className="font-label text-label text-ink-secondary truncate">
-                              {asset.category}
+                              {asset.isDraft && 'Draft · '}{storageLabel(asset)}
                             </p>
                           </div>
                         </div>
 
                         <div className="flex items-center gap-4 shrink-0">
                           <StatusPill
-                            tone={asset.sharedWithMeera ? 'sage' : 'sunken'}
+                            tone={!asset.sharedWithMeera ? 'sunken' : asset.encryptionVersion === null ? 'sage' : 'amber'}
                             icon={asset.sharedWithMeera ? Users : Lock}
                             label={
-                              asset.sharedWithMeera
-                                ? `Shared with ${beneficiaryFirstName}`
-                                : 'Private'
+                              !asset.sharedWithMeera ? 'Private' : sharingPending(asset) ? 'Key pending'
+                                : asset.isDraft ? 'Draft' : asset.encryptionVersion !== null
+                                ? 'Key wrapped' : `Shared with ${beneficiaryFirstName}`
                             }
                           />
                           <span className="font-caption text-caption uppercase text-ink-secondary tabular-nums w-16 text-right">
@@ -303,13 +321,15 @@ export function MyVaultPage() {
                 <span className="font-caption text-caption uppercase text-ink-secondary">
                   {selectedAsset.category}
                 </span>
-                <h2 className="font-title text-card-title text-ink mt-1">
+                <h2 className="font-title text-card-title text-ink mt-1 break-words">
                   {selectedAsset.title}
                 </h2>
-                <p className="font-body text-body text-ink-secondary mt-3 text-pretty">
-                  {selectedAsset.encryptionVersion === null
+                <p className="font-body text-body text-ink-secondary mt-3 whitespace-pre-wrap break-words">
+                  {readable
                     ? selectedAsset.description || 'No description added yet.'
-                    : 'Viewing and editing encrypted assets is unavailable in this version.'}
+                    : status !== 'unlocked' ? 'Unlock your vault to view encrypted details.'
+                    : selectedAsset.metadataState === 'invalid' ? 'These encrypted details could not be verified.'
+                    : 'Decrypting details…'}
                 </p>
               </div>
 
@@ -327,29 +347,37 @@ export function MyVaultPage() {
                 </div>
               )}
 
-              {selectedAsset.encryptionVersion === null && <div>
+              {readable && <div>
                 <span className="font-caption text-caption uppercase text-ink-secondary block mb-1.5">
                   Continuity note
                 </span>
-                <p className="font-body text-body text-ink-secondary text-pretty">
+                <p className="font-body text-body text-ink-secondary whitespace-pre-wrap break-words">
                   {selectedAsset.note || 'No instruction note added.'}
                 </p>
               </div>}
 
               <div className="pt-4 border-t border-border flex flex-col gap-3">
-                <div className="flex items-baseline justify-between gap-3">
+                {selectedAsset.encryptionVersion !== null ? (
+                  <p className="font-body text-label text-ink-secondary">
+                    {sharingPending(selectedAsset)
+                      ? 'Only you can decrypt this asset. Beneficiary sharing is pending key enrollment.'
+                      : selectedAsset.encrypted?.envelope.beneficiary
+                      ? 'Beneficiary key wrapping is present. Recovery is unavailable.'
+                      : 'Only you can decrypt this asset.'} Read only.
+                  </p>
+                ) : <div className="flex items-baseline justify-between gap-3">
                   <p className="font-body text-body text-ink-secondary text-pretty">
                     Shared with {beneficiaryFirstName} after a recovery:
                   </p>
                   <span className="font-body text-body-medium text-ink shrink-0">
-                    {selectedAsset.sharedWithMeera ? 'Yes' : 'No'}
+                    {selectedAsset.isDraft ? 'Draft' : selectedAsset.sharedWithMeera ? 'Yes' : 'No'}
                   </span>
-                </div>
+                </div>}
 
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <StatusPill
                     tone="sunken"
-                    label={selectedAsset.encryptionVersion === null ? 'Legacy · Unencrypted' : 'Encrypted · Read only'}
+                    label={storageLabel(selectedAsset)}
                   />
                   <span className="font-caption text-caption uppercase text-ink-secondary tabular-nums">
                     Updated {selectedAsset.updated}

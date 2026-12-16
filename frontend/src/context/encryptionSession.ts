@@ -38,6 +38,7 @@ export function createEncryptionSession(store: VaultStore, notify: (state: Encry
   let vaultId: string | null = null;
   let record: OwnerKeyRecord | null = null;
   let kek: CryptoKey | null = null;
+  let lifetime = new AbortController();
   let generation = 0;
   let lastActivity = 0;
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -51,6 +52,8 @@ export function createEncryptionSession(store: VaultStore, notify: (state: Encry
   function invalidate() {
     generation++;
     kek = null;
+    lifetime.abort();
+    lifetime = new AbortController();
     lastActivity = 0;
     clearTimeout(timer);
     timer = undefined;
@@ -222,11 +225,17 @@ export function createEncryptionSession(store: VaultStore, notify: (state: Encry
 
   // Internal only. An operation must target this exact session, including when
   // returning async results. Consumers of the React context never receive a key.
-  async function withOwnerKey<T>(owner: string, vault: string, operation: (key: CryptoKey) => Promise<T>) {
+  async function withOwnerKey<T>(
+    owner: string, vault: string,
+    operation: (key: CryptoKey, signal: AbortSignal, check: () => void) => Promise<T>
+  ) {
     if (!checkExpiry() || !kek || ownerId !== owner || vaultId !== vault) throw new Error('Vault locked.');
     const epoch = generation;
-    const result = await operation(kek);
-    if (generation !== epoch || !checkExpiry()) throw new Error('Vault locked.');
+    const check = () => {
+      if (generation !== epoch || !checkExpiry()) throw new Error('Vault locked.');
+    };
+    const result = await operation(kek, lifetime.signal, check);
+    check();
     return result;
   }
 

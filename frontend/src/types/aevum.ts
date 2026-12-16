@@ -1,3 +1,5 @@
+import type { EncryptedAsset } from '../crypto/types';
+
 export type AssetCategory =
   | 'Financial & Investment Records'
   | 'Digital Accounts & Services'
@@ -8,11 +10,15 @@ export type AssetCategory =
 export interface AssetAttachment {
   name: string;
   size: string;
+  mimeType?: string;
 }
 
 export interface VaultAsset {
   id: string;
   encryptionVersion?: number | null;
+  storage?: 'encrypted_ipfs' | 'metadata_only';
+  encrypted?: Pick<EncryptedAsset, 'metadata' | 'envelope'>;
+  metadataState?: 'unlocked' | 'invalid';
   title: string;
   category: AssetCategory;
   sharedWithMeera: boolean;

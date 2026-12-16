@@ -147,10 +147,25 @@ keep binary ciphertext external. A caller can read metadata alone or supply
 the ciphertext separately to reconstruct the Phase 5.1 file payload.
 SQL specifies a size range but leaves tag accounting unspecified. The adapter
 counts original bytes, subtracting the 16-byte GCM tag from the ciphertext
-length. A 10 MiB file therefore has 10,485,776 encrypted bytes. Confirm this
-convention before storage integration. Phase 5.1 can encrypt empty files and
+length. A 10 MiB file therefore has 10,485,776 encrypted bytes. Phase 4.2
+authorizes the full encrypted length. Phase 5.1 can encrypt empty files and
 files without metadata. The v1 storage adapter rejects both, as well as files
 over the SQL limit.
+
+### Asset recovery status
+
+The existing schema audit identifies `public.assets.recovery_status` as
+`text NOT NULL DEFAULT 'draft'`. The `assets_recovery_status_check` constraint
+permits `draft`, `secured`, `locked`, `recoverable` and `recovered`. This is
+part of the earlier schema and requires no Phase 4.2 migration.
+
+The [encrypted creation path](ipfs-storage.md#phase-42-creation-and-retry)
+sets `draft` for drafts and `secured` for completed non-drafts, including
+owner-only instructions. It checks both this value and `is_draft` in the
+returned row. Locking a browser tab does not update database recovery status.
+Sharing intent without a beneficiary DEK wrapping denotes pending enrollment.
+New assets have only an owner wrapping. Recovery transitions are reserved
+for a future verified workflow.
 
 ### Legacy assets
 
@@ -158,5 +173,5 @@ An asset with SQL null in both `encryption_version` and `encrypted_metadata`
 is legacy. Older fields such as storage status, file IV or a key envelope alone
 cannot establish v1 protection. The read adapter returns `null` for legacy
 encryption data and rejects unsupported versions and inconsistent v1 rows.
-There is no backfill. The existing vault CRUD path still reads and writes its
-original fields. Phase 5.2 adds no automatic encryption, upload or decryption.
+There is no backfill. Legacy edits still use the original fields and remain
+unencrypted. New entries use the Phase 4.2 encrypted creation path.

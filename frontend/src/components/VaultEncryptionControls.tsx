@@ -21,9 +21,9 @@ export function VaultEncryptionControls({ compact = false }: { compact?: boolean
   const loading = status === 'loading';
   const description = {
     loading: 'Checking your vault encryption settings…',
-    unconfigured: 'Set a separate vault passphrase. Existing assets and new entries remain unencrypted.',
+    unconfigured: 'Set a separate vault passphrase to encrypt new assets and drafts. Legacy entries stay unchanged.',
     locked: 'Encryption is configured. Unlock this tab with your vault passphrase. Unencrypted entries remain available.',
-    unlocked: 'This tab locks after 15 minutes of inactivity. Setup leaves existing assets unchanged. New entries still save without encryption.',
+    unlocked: 'New assets and drafts are encrypted on this device. This tab locks after 15 minutes of inactivity.',
     error: message,
   }[status];
   const title = `Vault encryption · ${label} · ${action}`;

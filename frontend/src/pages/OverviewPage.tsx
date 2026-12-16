@@ -15,6 +15,8 @@ import { StatusPill } from '../components/StatusPill';
 import { ASSET_CATEGORIES } from '../config/assetCategories';
 import { useAuth } from '../context/AuthContext';
 import { useVault } from '../context/VaultContext';
+import { useEncryption } from '../context/EncryptionContext';
+import { sharingPending, storageLabel } from '../services/assetContent';
 import {
   diffCalendarDays,
   formatHeaderDate,
@@ -29,7 +31,6 @@ export function OverviewPage() {
   const { profile } = useAuth();
   const {
     hasVault,
-    assets,
     beneficiary,
     checkedIn,
     lastCheckInAt,
@@ -42,11 +43,13 @@ export function OverviewPage() {
     saveBeneficiary,
     setChecklistDismissed,
   } = useVault();
+  const { visibleAssets: assets } = useEncryption();
 
   const [inviteOpen, setInviteOpen] = useState(false);
 
   const firstName = profile?.fullName.split(/\s+/)[0] || 'there';
-  const sharedCount = assets.filter((a) => a.sharedWithMeera).length;
+  const sharedCount = assets.filter((a) => a.sharedWithMeera && !a.isDraft && a.encryptionVersion === null).length;
+  const pendingCount = assets.filter(sharingPending).length;
 
   const parsedLastCheckIn = parseValidDate(lastCheckInAt);
   const rawElapsed = parsedLastCheckIn ? diffCalendarDays(parsedLastCheckIn, currentDate) : 0;
@@ -368,9 +371,16 @@ export function OverviewPage() {
                       </span>
                     </div>
 
-                    <p className="font-body text-body text-ink-secondary text-pretty">
-                      {cat.examples}
+                    <p className="font-body text-body text-ink-secondary text-pretty break-words">
+                      {count ? categoryAssets[0].title : cat.examples}
                     </p>
+                    {count > 0 && (
+                      <p className="font-label text-label text-ink-secondary mt-2 break-words">
+                        {[...new Set(categoryAssets.map(storageLabel))].join(' · ')}
+                        {categoryAssets.some(a => a.isDraft) && ' · Drafts'}
+                        {categoryAssets.some(sharingPending) && ' · Beneficiary key pending'}
+                      </p>
+                    )}
                   </div>
 
                   <p className="font-caption text-caption uppercase text-ink-secondary pt-3 border-t border-border/70 tabular-nums whitespace-nowrap">
@@ -407,7 +417,8 @@ export function OverviewPage() {
                         </span>
                       </div>
                       <p className="font-label text-label text-ink-secondary tabular-nums">
-                        {sharedCount} of {assets.length} assets
+                        {sharedCount} legacy assets marked for sharing
+                        {pendingCount > 0 && ` · ${pendingCount} pending key enrollment`}
                       </p>
                     </div>
                   </div>

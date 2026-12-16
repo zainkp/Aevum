@@ -131,7 +131,7 @@ export function VaultPassphraseDialog({ setup, busy, message, onSubmit, onClose 
               </span>
             </label>
             <p className="font-body text-label text-ink-secondary">
-              Setup leaves existing assets unchanged. New entries still save without encryption.
+              New assets and drafts will be encrypted. Existing entries stay unchanged.
             </p>
           </>
         )}

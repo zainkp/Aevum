@@ -16,7 +16,6 @@ import {
 } from '../services/contractService';
 import {
   createActivityEvent,
-  createAsset,
   createCheckIn,
   deleteAssetRecord,
   deleteBeneficiary,
@@ -74,7 +73,7 @@ interface VaultContextValue {
   activateVaultOnChain: () => Promise<boolean>;
   syncBeneficiaryOnChain: (walletAddress: string | null) => Promise<boolean>;
   refreshOnChainState: () => Promise<void>;
-  addAsset: (asset: Omit<VaultAsset, 'id' | 'updated'>) => VaultAsset;
+  confirmAsset: (owner: string, vault: string, asset: VaultAsset, event: ActivityEvent | null) => void;
   updateAsset: (id: string, patch: Partial<VaultAsset>) => void;
   deleteAsset: (id: string) => void;
   saveBeneficiary: (data: {
@@ -455,9 +454,7 @@ export function VaultProvider({ children }: { children: ReactNode }) {
 
         const eventInput: CreateActivityEventInput = {
           title: 'Beneficiary synced on-chain',
-          detail: walletAddress
-            ? `Linked ${formatShortAddress(walletAddress)}`
-            : 'Cleared on-chain beneficiary address',
+          detail: 'Beneficiary wallet settings updated',
           category: 'Vault changes',
           iconName: 'users',
           tileTone: 'sage',
@@ -484,56 +481,12 @@ export function VaultProvider({ children }: { children: ReactNode }) {
     }
   };
 
-  const addAsset = (assetInput: Omit<VaultAsset, 'id' | 'updated'>): VaultAsset => {
-    const now = new Date();
-    const todayLabel = formatShortDate(now);
-    const tempId = `temp-asset-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
-    const optimisticAsset: VaultAsset = {
-      ...assetInput,
-      encryptionVersion: null,
-      id: tempId,
-      updated: todayLabel,
-    };
-
-    const eventInput: CreateActivityEventInput = {
-      title: assetInput.isDraft ? 'Asset draft saved' : 'Asset added',
-      detail: optimisticAsset.title,
-      category: 'Vault changes',
-      iconName: 'plus',
-      tileTone: 'sunken',
-    };
-
-    setHasVault(true);
-    setAssets((prev) => [optimisticAsset, ...prev]);
-    const tempEventId = appendOptimisticEvent(eventInput);
-
-    const ownerId = userIdRef.current;
-    if (ownerId && isSupabaseConfigured) {
-      const creationPromise = (async (): Promise<string | null> => {
-        try {
-          const activeVaultId = await resolveOrCreateVaultId(ownerId);
-          const savedAsset = await createAsset(activeVaultId, ownerId, assetInput);
-          if (userIdRef.current === ownerId) {
-            setAssets((prev) => prev.map((a) => (a.id === tempId ? savedAsset : a)));
-            setError(null);
-          }
-          await persistEvent(activeVaultId, ownerId, tempEventId, eventInput);
-          return savedAsset.id;
-        } catch (err) {
-          if (userIdRef.current === ownerId) {
-            setError(getErrorMessage(err, 'Unable to save asset to database.'));
-          }
-          return null;
-        } finally {
-          pendingAssetIdsRef.current.delete(tempId);
-        }
-      })();
-
-      pendingAssetIdsRef.current.set(tempId, creationPromise);
-    }
-
-    return optimisticAsset;
-  };
+  const confirmAsset = useCallback((owner: string, vault: string, asset: VaultAsset, event: ActivityEvent | null) => {
+    if (userIdRef.current !== owner || vaultIdRef.current !== vault) throw new Error('Vault changed.');
+    setAssets((prev) => [asset, ...prev.filter((item) => item.id !== asset.id)]);
+    if (event) setEvents((prev) => [event, ...prev.filter((item) => item.id !== event.id)]);
+    setError(null);
+  }, []);
 
   const updateAsset = (id: string, patch: Partial<VaultAsset>) => {
     if (assets.find((asset) => asset.id === id)?.encryptionVersion !== null) return;
@@ -572,7 +525,7 @@ export function VaultProvider({ children }: { children: ReactNode }) {
     const eventInput: CreateActivityEventInput | null = target
       ? {
           title: 'Asset removed',
-          detail: target.title,
+          detail: 'Removed from your vault',
           category: 'Vault changes',
           iconName: 'pencil',
           tileTone: 'sunken',
@@ -634,10 +587,8 @@ export function VaultProvider({ children }: { children: ReactNode }) {
     };
 
     const eventInput: CreateActivityEventInput = {
-      title: isNew
-        ? `Invitation sent to ${optimisticBeneficiary.name.split(' ')[0]}`
-        : 'Beneficiary updated',
-      detail: `Email sent to ${optimisticBeneficiary.email}`,
+      title: isNew ? 'Beneficiary invitation sent' : 'Beneficiary updated',
+      detail: 'Beneficiary settings saved',
       category: 'Vault changes',
       iconName: 'mail',
       tileTone: 'amber',
@@ -679,13 +630,12 @@ export function VaultProvider({ children }: { children: ReactNode }) {
 
   const removeBeneficiary = () => {
     if (!beneficiary) return;
-    const removedName = beneficiary.name;
     setBeneficiary(null);
     setInvitationResent(false);
 
     const eventInput: CreateActivityEventInput = {
       title: 'Beneficiary removed',
-      detail: removedName,
+      detail: 'Beneficiary settings cleared',
       category: 'Vault changes',
       iconName: 'users',
       tileTone: 'sunken',
@@ -716,8 +666,8 @@ export function VaultProvider({ children }: { children: ReactNode }) {
     if (!beneficiary) return;
 
     const eventInput: CreateActivityEventInput = {
-      title: `Invitation resent to ${beneficiary.name.split(' ')[0]}`,
-      detail: `Email sent to ${beneficiary.email}`,
+      title: 'Beneficiary invitation resent',
+      detail: 'Invitation requested',
       category: 'Vault changes',
       iconName: 'mail',
       tileTone: 'amber',
@@ -978,7 +928,7 @@ export function VaultProvider({ children }: { children: ReactNode }) {
         activateVaultOnChain,
         syncBeneficiaryOnChain,
         refreshOnChainState,
-        addAsset,
+        confirmAsset,
         updateAsset,
         deleteAsset,
         saveBeneficiary,

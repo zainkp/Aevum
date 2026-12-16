@@ -5,24 +5,22 @@ import {
   Info,
   UploadCloud,
 } from 'lucide-react';
-import { useRef, useState, type ChangeEvent } from 'react';
+import { useLayoutEffect, useRef, useState, type ChangeEvent, type DragEvent } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { AppShell } from '../components/AppShell';
 import { StatusPill } from '../components/StatusPill';
 import { ASSET_CATEGORIES, ASSET_CATEGORY_MAP } from '../config/assetCategories';
 import { useVault } from '../context/VaultContext';
-import type { AssetAttachment, AssetCategory, VaultAsset } from '../types/aevum';
-
-function formatBytes(bytes: number): string {
-  if (bytes < 1024) return `${bytes} B`;
-  const kb = bytes / 1024;
-  if (kb < 1024) return `${Math.round(kb)} KB`;
-  return `${(kb / 1024).toFixed(1)} MB`;
-}
+import { VaultEncryptionControls } from '../components/VaultEncryptionControls';
+import { useEncryption } from '../context/EncryptionContext';
+import { AssetSaveError, type SaveStage } from '../context/assetCreation';
+import { fileError, formatBytes } from '../services/assetContent';
+import type { AssetCategory, VaultAsset } from '../types/aevum';
 
 export function AddAssetPage() {
   const [searchParams] = useSearchParams();
-  const { assets, loading, vaultIdentityReady } = useVault();
+  const { assets, loading, vaultId, vaultIdentityReady } = useVault();
+  const { assetWriter } = useEncryption();
   const editId = searchParams.get('edit');
   const existingAsset = editId ? assets.find((a) => a.id === editId) : undefined;
   // Deep links must resolve to a legacy row before the editable form mounts.
@@ -38,13 +36,29 @@ export function AddAssetPage() {
       </AppShell>
     );
   }
-  return <AssetForm key={editId} existingAsset={existingAsset} />;
+  if (!editId && !assetWriter) {
+    return (
+      <AppShell title="Add new asset">
+        <div className="max-w-[952px] mx-auto flex flex-col gap-lg">
+          <Link className="font-label text-label text-ink underline" to="/vault">Back to My Vault</Link>
+          <VaultEncryptionControls />
+          <p className="font-body text-body text-ink-secondary">
+            Unlock your vault to create an encrypted asset or draft. Locking clears unsaved details and
+            cancels pending saves. An upload already sent may remain on IPFS.
+          </p>
+        </div>
+      </AppShell>
+    );
+  }
+  return <AssetForm key={editId ?? vaultId} existingAsset={existingAsset} />;
 }
 
 function AssetForm({ existingAsset }: { existingAsset?: VaultAsset }) {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
-  const { beneficiary, intervalDays, graceDays, addAsset, updateAsset } = useVault();
+  const { beneficiary, updateAsset } = useVault();
+  const { assetWriter } = useEncryption();
+  const writer = existingAsset ? null : assetWriter;
   const paramCategory = searchParams.get('category') as AssetCategory | null;
 
   const initialCategory: AssetCategory =
@@ -59,9 +73,20 @@ function AssetForm({ existingAsset }: { existingAsset?: VaultAsset }) {
   const [mode, setMode] = useState<'upload' | 'instruction'>(
     existingAsset && !existingAsset.file && existingAsset.note ? 'instruction' : 'upload'
   );
-  const [attachedFile, setAttachedFile] = useState<AssetAttachment | undefined>(
-    existingAsset?.file
-  );
+  const [file, setFile] = useState<File>();
+  const attachedFile = file ? { name: file.name, size: formatBytes(file.size) } : existingAsset?.file;
+  const [saveError, setSaveError] = useState('');
+  const [stage, setStage] = useState<SaveStage | null>(null);
+  const [retry, setRetry] = useState(false);
+  const saving = useRef(false);
+  const mounted = useRef(true);
+  useLayoutEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+      writer?.cancel();
+    };
+  }, [writer]);
   const [instruction, setInstruction] = useState(existingAsset?.note ?? '');
   const [shareWithMeera, setShareWithMeera] = useState(
     existingAsset ? existingAsset.sharedWithMeera : true
@@ -73,45 +98,54 @@ function AssetForm({ existingAsset }: { existingAsset?: VaultAsset }) {
   const beneficiaryFirstName = beneficiary ? beneficiaryName.split(' ')[0] : 'your beneficiary';
   const selectedCategoryMeta = ASSET_CATEGORY_MAP[category];
 
-  const handleFileChange = (e: ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    setAttachedFile({
-      name: file.name,
-      size: formatBytes(file.size),
-    });
+  function chooseFile(files: FileList | null) {
+    if (!files?.length || saving.current || retry) return;
+    const problem = files.length > 1 ? 'Choose one file at a time.' : fileError(files[0]);
+    setSaveError(problem ?? '');
+    setFile(problem ? undefined : files[0]);
+  }
+
+  const handleFileChange = (event: ChangeEvent<HTMLInputElement>) => {
+    chooseFile(event.target.files);
+    event.target.value = '';
   };
 
-  const handleSave = (isDraft: boolean) => {
-    const trimmedTitle = title.trim();
-    if (!trimmedTitle) {
+  const drop = (event: DragEvent) => {
+    event.preventDefault();
+    if (mode === 'upload') chooseFile(event.dataTransfer.files);
+  };
+
+  const handleSave = async (isDraft: boolean) => {
+    if (saving.current) return;
+    if (!title.trim()) {
       setShowTitleError(true);
       return;
     }
-
     if (existingAsset) {
       updateAsset(existingAsset.id, {
-        title: trimmedTitle,
-        category,
-        description: description.trim(),
+        title: title.trim(), category, description: description.trim(),
         file: mode === 'upload' ? attachedFile : undefined,
-        note: instruction.trim(),
-        sharedWithMeera: shareWithMeera,
-        isDraft,
+        note: instruction.trim(), sharedWithMeera: shareWithMeera, isDraft,
       });
-    } else {
-      addAsset({
-        title: trimmedTitle,
-        category,
-        description: description.trim(),
-        file: mode === 'upload' ? attachedFile : undefined,
-        note: instruction.trim(),
-        sharedWithMeera: shareWithMeera,
-        isDraft,
-      });
+      navigate('/vault');
+      return;
     }
-
-    navigate('/vault');
+    if (!writer) return;
+    saving.current = true;
+    setSaveError('');
+    try {
+      const result = await writer.save(retry ? null : {
+        title, category, description, mode, file: mode === 'upload' ? file : undefined,
+        note: instruction, shareWithBeneficiary: shareWithMeera, isDraft,
+      }, next => { if (mounted.current) setStage(next); });
+      if (mounted.current) navigate('/vault', { state: { completed: true, activitySaved: result.activitySaved } });
+    } catch (error) {
+      if (!mounted.current) return;
+      setRetry(writer.hasPending());
+      setSaveError(error instanceof AssetSaveError ? error.message : 'Could not save this asset. Check My Vault.');
+      setStage(null);
+      saving.current = false;
+    }
   };
 
   const pageTitle = existingAsset ? 'Edit asset' : 'Add new asset';
@@ -127,21 +161,27 @@ function AssetForm({ existingAsset }: { existingAsset?: VaultAsset }) {
           Cancel
         </button>
 
-        <div className="flex flex-wrap items-center gap-md">
-          <button
+        {(saveError || stage) && (
+          <p role={saveError ? 'alert' : 'status'} className={`flex-1 min-w-[180px] font-body text-label ${saveError ? 'text-clay' : 'text-ink-secondary'}`}>
+            {saveError || stage}
+          </p>
+        )}
+        <div className="flex flex-wrap items-center gap-md [&_button:disabled]:opacity-60">
+          {!retry && <button disabled={!!stage}
             type="button"
             onClick={() => handleSave(true)}
             className="min-h-[44px] px-5 py-2.5 rounded-control border border-ink text-ink bg-surface font-label text-label hover:bg-sunken transition-colors duration-state-change ease-state-change focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage"
           >
             Save as draft
-          </button>
+          </button>}
 
           <button
             type="button"
+            disabled={!!stage}
             onClick={() => handleSave(false)}
             className="min-h-[44px] px-5 py-2.5 rounded-control bg-ink text-surface font-label text-label hover:bg-ink/90 transition-colors duration-state-change ease-state-change focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage focus-visible:ring-offset-2 focus-visible:ring-offset-canvas"
           >
-            Save asset
+            {stage ? 'Saving…' : retry ? 'Retry saving' : 'Save asset'}
           </button>
         </div>
       </div>
@@ -167,13 +207,14 @@ function AssetForm({ existingAsset }: { existingAsset?: VaultAsset }) {
 
         <div className="flex flex-col lg:flex-row items-start gap-card">
           {/* 640px Form Column */}
-          <form
+          <form aria-busy={!!stage} autoComplete="off"
             onSubmit={(e) => {
               e.preventDefault();
               handleSave(false);
             }}
             className="w-full lg:w-[640px] shrink-0 flex flex-col gap-lg"
           >
+            <fieldset disabled={!!stage || retry} className="min-w-0 flex flex-col gap-lg disabled:opacity-70">
             <div className="bg-surface border border-border rounded-card p-6 sm:p-card shadow-card flex flex-col gap-lg">
               {/* Title Field */}
               <div className="flex flex-col gap-sm">
@@ -268,7 +309,7 @@ function AssetForm({ existingAsset }: { existingAsset?: VaultAsset }) {
               </div>
 
               {/* Segmented Control: Upload a file | Write an instruction */}
-              <div className="flex flex-col gap-md">
+              <div className="flex flex-col gap-md" onDragOver={event => event.preventDefault()} onDrop={drop}>
                 <div
                   className="inline-flex p-1 rounded-control bg-sunken border border-border self-start"
                   role="tablist"
@@ -278,7 +319,7 @@ function AssetForm({ existingAsset }: { existingAsset?: VaultAsset }) {
                     type="button"
                     role="tab"
                     aria-selected={mode === 'upload'}
-                    onClick={() => setMode('upload')}
+                    onClick={() => { setMode('upload'); setSaveError(''); }}
                     className={`min-h-[36px] px-4 py-1.5 rounded-[8px] font-label text-label transition-colors duration-state-change ease-state-change focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage ${
                       mode === 'upload'
                         ? 'bg-surface text-ink shadow-sm'
@@ -291,7 +332,7 @@ function AssetForm({ existingAsset }: { existingAsset?: VaultAsset }) {
                     type="button"
                     role="tab"
                     aria-selected={mode === 'instruction'}
-                    onClick={() => setMode('instruction')}
+                    onClick={() => { setMode('instruction'); setSaveError(''); }}
                     className={`min-h-[36px] px-4 py-1.5 rounded-[8px] font-label text-label transition-colors duration-state-change ease-state-change focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage ${
                       mode === 'instruction'
                         ? 'bg-surface text-ink shadow-sm'
@@ -348,12 +389,13 @@ function AssetForm({ existingAsset }: { existingAsset?: VaultAsset }) {
                         Drop a file here, or <span className="underline underline-offset-4">browse</span>
                       </p>
                       <p className="font-caption text-caption uppercase text-ink-secondary">
-                        PDF, JPG, PNG, TXT · UP TO 10 MB
+                        PDF, JPG, JPEG, PNG, TXT · UP TO 10 MiB
                       </p>
                     </button>
                   )
                 ) : (
                   <textarea
+                    aria-label="Instruction"
                     rows={4}
                     value={instruction}
                     onChange={(e) => setInstruction(e.target.value)}
@@ -372,9 +414,9 @@ function AssetForm({ existingAsset }: { existingAsset?: VaultAsset }) {
                     Share with {beneficiaryName} after a recovery
                   </h2>
                   <p className="font-body text-body text-ink-secondary mt-1">
-                    {beneficiary
-                      ? `${beneficiaryFirstName} cannot see this asset while you are active.`
-                      : 'No one else can see this asset while you are active.'}
+                    {existingAsset ? 'This is a legacy, unencrypted entry.' : shareWithMeera
+                      ? 'Sharing preference saved with the asset. Beneficiary encryption is pending key enrollment. Only you can decrypt it.'
+                      : 'Only you can decrypt this asset.'}
                   </p>
                 </div>
 
@@ -398,12 +440,14 @@ function AssetForm({ existingAsset }: { existingAsset?: VaultAsset }) {
               </div>
 
               <div className="pt-4 border-t border-border flex flex-wrap items-center justify-between gap-4">
-                <StatusPill tone="sunken" label="Unencrypted entry" />
+                <StatusPill tone={existingAsset ? 'sunken' : 'sage'} label={existingAsset ? 'Legacy · Unencrypted' : 'Encrypted on this device'} />
                 <span className="font-label text-label text-ink-secondary">
-                  This form saves metadata without encryption, even with a vault passphrase.
+                  {existingAsset ? 'Edits to this legacy entry remain unencrypted.'
+                    : 'Titles, descriptions, notes and file names are encrypted. Category, size and sharing preference remain visible.'}
                 </span>
               </div>
             </div>
+            </fieldset>
           </form>
 
           {/* 280px Side Note */}
@@ -418,10 +462,13 @@ function AssetForm({ existingAsset }: { existingAsset?: VaultAsset }) {
               </h2>
             </div>
             <p className="font-body text-body text-ink-secondary text-pretty">
-              Your entry stays private in your vault while you check in on schedule every {intervalDays} days.
+              {existingAsset ? 'Legacy attachments store the file name and size only.' : mode === 'upload'
+                ? 'This device encrypts the file before uploading it to public IPFS. Anyone with the CID can retrieve the encrypted bytes.'
+                : 'The encrypted instruction stays in your vault. No file is sent to IPFS.'}
             </p>
             <p className="font-body text-body text-ink-secondary text-pretty">
-              If a check-in is missed, a {graceDays}-day grace period begins before anything shared is released to {beneficiaryFirstName}.
+              {existingAsset ? 'Create a new asset to encrypt a file or instruction.'
+                : 'Drafts follow the same storage rules. Encrypted entries are read only. Locking clears unsaved details.'}
             </p>
             <div className="pt-3 border-t border-border">
               <span className="font-caption text-caption uppercase text-ink-secondary block mb-1">

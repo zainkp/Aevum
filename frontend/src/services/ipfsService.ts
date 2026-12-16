@@ -1,4 +1,7 @@
 import { supabase, SUPABASE_CONFIG_ERROR_MESSAGE } from '../lib/supabase';
+import type { EncryptedFile } from '../crypto/types.ts';
+import { readBytes } from '../crypto/validation.ts';
+import { isFileCid } from './ipfsCid.ts';
 import {
   parseSignedUpload,
   parseUploadRequest,
@@ -31,7 +34,8 @@ function authorizationError(status?: number): Error {
 }
 
 /** The returned URL grants temporary access. Keep it only for the current operation. */
-export async function requestSignedUploadUrl(input: SignedUploadRequest): Promise<SignedUpload> {
+export async function requestSignedUploadUrl(input: SignedUploadRequest, signal?: AbortSignal): Promise<SignedUpload> {
+  signal?.throwIfAborted();
   const body = parseUploadRequest(input);
   if (!body) throw authorizationError(400);
   if (!supabase) throw new Error(SUPABASE_CONFIG_ERROR_MESSAGE);
@@ -41,13 +45,78 @@ export async function requestSignedUploadUrl(input: SignedUploadRequest): Promis
     result = await supabase.functions.invoke<unknown>('pinata-signed-upload', {
       body: { ...body },
       timeout: 20_000,
+      signal,
     });
   } catch {
     throw authorizationError();
   }
   if (result.error) throw authorizationError(result.response?.status);
 
+  signal?.throwIfAborted();
   const grant = parseSignedUpload(result.data, Date.now());
   if (!grant) throw new Error('Upload authorization is invalid or expired. Try again.');
   return grant;
+}
+
+export class UploadError extends Error {}
+
+// The caller must supply the v1 output of encryptAsset, never an original File.
+export async function uploadEncryptedFile(
+  vaultId: string,
+  file: EncryptedFile,
+  signal: AbortSignal,
+  checkSession: () => void
+): Promise<string> {
+  if (file.version !== 1 || !(file.ciphertext instanceof Uint8Array)) {
+    throw new UploadError('Invalid encrypted file. Encrypt the file again.');
+  }
+  readBytes(file.iv, 12);
+  const ciphertextSizeBytes = file.ciphertext.byteLength;
+  const form = new FormData();
+  const blob = new Blob([file.ciphertext], { type: 'application/octet-stream' });
+  checkSession();
+  let grant: SignedUpload;
+  try {
+    grant = await requestSignedUploadUrl({ vaultId, ciphertextSizeBytes }, signal);
+  } catch (error) {
+    signal.throwIfAborted();
+    throw new UploadError(error instanceof Error ? error.message : 'Upload authorization failed.');
+  }
+  checkSession();
+  signal.throwIfAborted();
+  if (Date.parse(grant.expiresAt) <= Date.now()) {
+    throw new UploadError('Upload authorization expired. Save again for a fresh authorization.');
+  }
+  form.append('file', blob, grant.uploadFileName);
+  form.append('network', 'public');
+  // Never retry a POST automatically. Even a failed response can follow a successful pin.
+  const timeout = AbortSignal.timeout(90_000);
+  const uncertain = 'The file may already be pinned. Retrying may create another pin.';
+  try {
+    const response = await fetch(grant.signedUploadUrl, {
+      method: 'POST', body: form, credentials: 'omit', redirect: 'error', referrerPolicy: 'no-referrer',
+      cache: 'no-store', signal: AbortSignal.any([signal, timeout]),
+    });
+    if (!response.ok) {
+      if (response.status === 401 || response.status === 403) {
+        throw new UploadError('Upload authorization was rejected or expired. Save again for a fresh authorization.');
+      }
+      if (response.status === 429) throw new UploadError('Upload limit reached. Try again later.');
+      if (response.status === 413) throw new UploadError('Upload size rejected. Check the selected file.');
+      throw new UploadError('Upload failed. ' + uncertain);
+    }
+    const result = await response.json();
+    const data = result?.data;
+    if (!isFileCid(data?.cid) || data.size !== ciphertextSizeBytes ||
+        (data.network !== undefined && data.network !== 'public') ||
+        (data.number_of_files !== undefined && data.number_of_files !== 1)) {
+      throw new UploadError('Could not verify the uploaded file. ' + uncertain);
+    }
+    signal.throwIfAborted();
+    return data.cid;
+  } catch (error) {
+    signal.throwIfAborted();
+    if (error instanceof UploadError) throw error;
+    throw new UploadError((timeout.aborted ? 'Upload timed out. ' : 'Could not confirm upload. ') + uncertain);
+  }
 }

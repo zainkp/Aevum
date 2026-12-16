@@ -8,7 +8,10 @@ import {
   type GracePeriodDays,
 } from '../config/recoveryConfig';
 import { supabase, SUPABASE_CONFIG_ERROR_MESSAGE } from '../lib/supabase';
-import type { serializeOwnerKeyRecord, VaultEncryptionColumns } from '../persistence/cryptoPersistence';
+import {
+  deserializeAssetEncryption, type AssetEncryptionColumns, type serializeOwnerKeyRecord, type VaultEncryptionColumns,
+} from '../persistence/cryptoPersistence';
+import { isFileCid } from './ipfsCid.ts';
 import type {
   ActivityCategory,
   ActivityEvent,
@@ -66,7 +69,7 @@ interface VaultRow {
   updated_at: string | null;
 }
 
-interface AssetRow {
+interface AssetRow extends Omit<AssetEncryptionColumns, 'encryption_version' | 'description' | 'note'> {
   id: string;
   vault_id: string;
   owner_id: string;
@@ -76,6 +79,7 @@ interface AssetRow {
   note: string | null;
   share_with_beneficiary: boolean | null;
   is_draft: boolean | null;
+  recovery_status: string;
   encryption_version: number | null;
   file_name: string | null;
   file_size_label: string | null;
@@ -220,10 +224,25 @@ function toTileTone(value: string | null): ActivityEvent['tileTone'] {
 }
 
 function mapAssetRow(row: AssetRow): VaultAsset {
-  const legacy = row.encryption_version === null;
+  // Match the two null checks used by the v1 adapter and the legacy update/delete filters.
+  const legacy = row.encryption_version === null && row.encrypted_metadata == null;
+  let encrypted: VaultAsset['encrypted'];
+  if (!legacy) {
+    try {
+      encrypted = deserializeAssetEncryption(row as AssetEncryptionColumns) ?? undefined;
+      if (row.storage_status === 'encrypted_ipfs' && !isFileCid(row.ipfs_cid)) encrypted = undefined;
+    } catch {
+      // Fail closed per asset so a malformed row cannot reveal text or hide the rest of the vault.
+      encrypted = undefined;
+    }
+  }
   return {
     id: row.id,
-    encryptionVersion: row.encryption_version,
+    encryptionVersion: legacy ? null : row.encryption_version ?? undefined,
+    encrypted,
+    storage: encrypted && row.storage_status === 'encrypted_ipfs' ? 'encrypted_ipfs' :
+      encrypted ? 'metadata_only' : undefined,
+    metadataState: !legacy && !encrypted ? 'invalid' : undefined,
     title: legacy ? row.title : 'Encrypted asset',
     category: toAssetCategory(row.category),
     sharedWithMeera: Boolean(row.share_with_beneficiary),
@@ -323,7 +342,7 @@ function mapActivityEventRow(row: ActivityEventRow): ActivityEvent {
 }
 
 const ASSET_COLUMNS =
-  'id, vault_id, owner_id, title, category, description, note, share_with_beneficiary, is_draft, file_name, file_size_label, created_at, updated_at, encryption_version';
+  'id, vault_id, owner_id, title, category, description, note, share_with_beneficiary, is_draft, recovery_status, file_name, file_size_label, created_at, updated_at, encryption_version, encrypted_metadata, encrypted_dek_envelope, encryption_algorithm, encryption_iv, storage_status, ipfs_cid, file_size_bytes, file_mime_type';
 
 export async function fetchUserVaultBundle(userId: string): Promise<UserVaultBundle> {
   const client = getClient();
@@ -520,34 +539,60 @@ export async function initializeVaultEncryption(
   return data;
 }
 
-export async function createAsset(
-  vaultId: string,
-  ownerId: string,
-  asset: Omit<VaultAsset, 'id' | 'updated'>
+export interface EncryptedInsert extends AssetEncryptionColumns {
+  id: string;
+  owner_id: string;
+  vault_id: string;
+  category: AssetCategory;
+  is_draft: boolean;
+  recovery_status: 'draft' | 'secured';
+}
+
+export class AssetConflict extends Error {}
+
+export async function createEncryptedAsset(
+  row: EncryptedInsert, retry: boolean, signal: AbortSignal, checkSession: () => void
 ): Promise<VaultAsset> {
-  const client = getClient();
-  const { data, error } = await client
-    .from('assets')
-    .insert({
-      vault_id: vaultId,
-      owner_id: ownerId,
-      title: asset.title,
-      category: asset.category,
-      description: asset.description,
-      note: asset.note,
-      share_with_beneficiary: asset.sharedWithMeera,
-      is_draft: Boolean(asset.isDraft),
-      file_name: asset.file?.name ?? null,
-      file_size_label: asset.file?.size ?? null,
-    })
-    .select(ASSET_COLUMNS)
-    .single<AssetRow>();
-
-  if (error || !data) {
-    throw new Error(error?.message ?? 'Failed to save asset.');
+  const expected = deserializeAssetEncryption(row);
+  if (!expected || expected.envelope.beneficiary || !VALID_ASSET_CATEGORIES.includes(row.category) ||
+      row.recovery_status !== (row.is_draft ? 'draft' : 'secured') ||
+      (row.storage_status === 'encrypted_ipfs' && !isFileCid(row.ipfs_cid))) {
+    throw new Error('Invalid encrypted asset.');
   }
+  const client = getClient();
+  const timeout = () => AbortSignal.any([signal, AbortSignal.timeout(20_000)]);
+  function confirmed(saved: AssetRow) {
+    const asset = mapAssetRow(saved);
+    // The adapter normalizes JSONB field order and rejects incomplete or extended envelopes.
+    const matches = (Object.keys(row) as (keyof EncryptedInsert)[]).every((key) =>
+      key === 'encrypted_metadata' || key === 'encrypted_dek_envelope' || row[key] === saved[key]
+    );
+    if (!matches || JSON.stringify(asset.encrypted) !== JSON.stringify(expected)) {
+      throw new AssetConflict('The saved record does not match this asset.');
+    }
+    return asset;
+  }
+  async function reconcile() {
+    checkSession();
+    const { data, error } = await client.from('assets').select(ASSET_COLUMNS)
+      .eq('id', row.id).eq('owner_id', row.owner_id).eq('vault_id', row.vault_id)
+      .abortSignal(timeout()).maybeSingle<AssetRow>();
+    if (error) throw new Error('Could not verify asset.');
+    return data ? confirmed(data) : null;
+  }
+  if (retry) {
+    const existing = await reconcile();
+    if (existing) return existing;
+  }
+  checkSession();
+  const { data, error } = await client.from('assets').insert(row).select(ASSET_COLUMNS)
+    .abortSignal(timeout()).single<AssetRow>();
+  if (!error && data) return confirmed(data);
 
-  return mapAssetRow(data);
+  // A disconnect or duplicate-key response may follow a committed insert. Never upsert.
+  const saved = await reconcile();
+  if (!saved) throw new Error('Could not confirm asset creation.');
+  return saved;
 }
 
 export async function updateAssetRecord(
@@ -845,7 +890,8 @@ export async function updateChecklistDismissed(
 export async function createActivityEvent(
   vaultId: string,
   ownerId: string,
-  event: CreateActivityEventInput
+  event: CreateActivityEventInput,
+  signal?: AbortSignal
 ): Promise<ActivityEvent> {
   const client = getClient();
   const { data, error } = await client
@@ -865,6 +911,7 @@ export async function createActivityEvent(
     .select(
       'id, vault_id, owner_id, title, detail, category, icon_name, tile_tone, pill_label, pill_tone, pill_icon_name, created_at'
     )
+    .abortSignal(signal ? AbortSignal.any([signal, AbortSignal.timeout(8000)]) : AbortSignal.timeout(20000))
     .single<ActivityEventRow>();
 
   if (error || !data) {

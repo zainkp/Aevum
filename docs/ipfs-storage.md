@@ -1,8 +1,9 @@
-# IPFS upload authorization
+# Encrypted assets and IPFS
 
-Phase 4.1 authorizes an upload. It does not upload, download, pin, persist a CID
-or change the UI. Public IPFS content can outlive a pin. The Phase 4.2 client
-must encrypt locally before requesting authorization and send only ciphertext.
+Phase 4.1 authorizes a file transfer. Phase 4.2 encrypts new assets on the
+owner's device, uploads file ciphertext to public IPFS and stores the encrypted
+record in Supabase. Public IPFS content can outlive a pin. Instructions stay
+in Supabase. File download, encrypted editing and deletion remain unavailable.
 
 ## Request and trust boundaries
 
@@ -52,7 +53,7 @@ documents the signing fields and a JSON response with a string in `data`. It
 omits the network selector. Pinata's [official signer](https://github.com/PinataCloud/pinata/blob/main/src/core/functions/uploads/createSignedUploadURL.ts)
 sends `network` and uses Unix seconds. Specify `public` explicitly because the
 [upload endpoint](https://docs.pinata.cloud/api-reference/endpoint/upload-a-file)
-defaults to private. Confirm provider enforcement in staging before Phase 4.2.
+defaults to private. Confirm provider enforcement in staging before using sensitive data.
 
 ```http
 POST https://uploads.pinata.cloud/v3/files/sign
@@ -189,18 +190,87 @@ npx --yes supabase@3.6.0 functions deploy pinata-signed-upload --remote=$Project
    and expiry in memory, discard the URL and let it expire. Do not print,
    save, open or upload to it. Live signing consumes provider resources.
 
-## Phase 4.2 integration
+## Phase 4.2 creation and retry
 
-Use the active owner and persisted vault UUID, a stable asset UUID and the
-unlocked encryption session. Encrypt the file and metadata locally with the
-existing engine. Request authorization using `file.ciphertext.byteLength`.
-Recheck session identity and expiry immediately before using the URL. Send
-only the encrypted bytes as `application/octet-stream` with the generated
-filename and public network selection. Never forward a Supabase credential.
-The size restriction is a ceiling. Neither MIME nor size proves encryption.
-An altered client with a grant can submit other bytes.
+The [new asset form](../frontend/src/pages/AddAssetPage.tsx) requires the
+persisted vault UUID and an unlocked session. A selected File lives only in
+the form. A PDF, JPEG, PNG or TXT must have the corresponding extension and
+MIME type and contain 1 through 10,485,760 bytes. These checks do not establish
+the content type or prove encryption.
 
-Verify Pinata's success, network, CID and byte count before persisting the CID
-through the existing adapter. The adapter stores original size, subtracting the
-16-byte tag. Keep original names and other sensitive details inside encrypted
-metadata. Plan for expired grants, retries, orphaned pins and session changes.
+The [writer](../frontend/src/context/assetCreation.ts) generates an asset UUID,
+then uses the existing v1 engine to encrypt the title, description, note and
+optional file name, MIME type and size label as JSON. File and metadata share
+a new per-asset DEK with separate GCM IVs and distinct AAD purposes. Both bind
+the same vault and asset UUIDs. Only an owner key wrapping is created.
+
+After encryption, the [upload service](../frontend/src/services/ipfsService.ts)
+requests a grant for the actual ciphertext length, then follows the
+[Pinata signed upload protocol](https://docs.pinata.cloud/files/uploading-files).
+The browser posts multipart data directly to the unchanged signed URL.
+
+| Part | Value |
+| --- | --- |
+| `file` | Binary ciphertext including the tag, `application/octet-stream`, with the exact authorized UUID and `.enc` suffix |
+| `network` | `public` |
+
+The browser generates the multipart boundary. No bearer header, cookies or
+referrer accompany this POST. It has a 90-second timeout. A successful JSON
+response must contain a supported IPFS CID and matching byte count in `data`.
+The service rejects a non-public network or multiple files when reported.
+The [response example](https://docs.pinata.cloud/api-reference/endpoint/upload-a-file)
+omits the network field. A valid CID does not independently establish content
+integrity. Authenticated file retrieval belongs to Phase 5.4.
+
+Only the [v1 adapter](../frontend/src/persistence/cryptoPersistence.ts) produces
+the encrypted columns. New drafts use `is_draft = true` and
+`recovery_status = 'draft'`. Other new assets use `false` and `'secured'`.
+The database can see category, original byte count, sharing intent, status,
+timestamps, identifiers and any CID. A sharing preference without a beneficiary
+wrapping means pending enrollment. Neither status grants recovery access.
+
+* An expired or rejected grant requires an explicit new save. Ambiguous
+  uploads are never automatically repeated. They may have created a pin.
+* After a confirmed upload, the tab retains the serialized ciphertext metadata,
+  wrapped key, CID and original UUID for a database-only retry. It checks for
+  a matching owner-scoped record before retrying an insert. A lost response
+  can be reconciled without a second upload. Conflicting records are never
+  overwritten.
+* Locking, expiry, changing accounts or leaving the form cancels pending work
+  and clears retry state. Already sent requests can still complete. Check
+  My Vault before starting over. An unlinked pin can remain. No automatic
+  unpin is attempted.
+* Activity is best effort after the asset is confirmed. New activity text
+  excludes titles, file names, notes and beneficiary identifiers. Prior records
+  remain unchanged. A failure to log activity does not repeat an asset save.
+* Locked views use placeholders. Unlocking authenticates the metadata locally.
+  Malformed records stay redacted. No decrypted fields are saved to browser
+  storage or copied to the persisted vault state.
+
+## Phase 4.2 tests
+
+Run `npm run test:assets --workspace frontend` and
+`npm run test:browser --workspace frontend` from the repository root.
+The Node tests use real Web Crypto and synthetic transports. The Playwright
+suite uses an isolated Vite server, a fresh browser context, blocked remote
+traffic and mocked services. It uses installed Chrome or Edge on Windows,
+or Playwright Chromium when neither is available.
+
+For an approved live test only, use a disposable staging account and an
+initialized test vault. The following manual procedure creates actual records
+and can leave public ciphertext pinned.
+
+1. Confirm that the staging project has owner RLS, the existing Phase 5.2
+   schema, the signing function and the allowed Vite origin.
+2. In PowerShell create a harmless fixture with
+   `Set-Content -LiteralPath "$env:TEMP\aevum-test.txt" -Value 'AEVUM synthetic test' -Encoding ascii -NoNewline`.
+3. Run `npm run dev --workspace frontend`, sign in and unlock My Vault.
+   Add an asset with a synthetic title, description and the test file.
+   Select sharing, save once and wait for completion.
+4. Check the pending sharing indicator, lock to verify placeholders, reload,
+   unlock and verify the original details. Check the generic activity event.
+5. In the staging dashboard verify the redacted fields, owner-only envelope,
+   secured status, original file length and CID. In Pinata verify a public
+   opaque file 16 bytes larger. Never copy credentials or signed URLs.
+6. Save a separate instruction as a draft. Confirm draft status, encrypted
+   metadata, null file columns and no new Pinata file.
