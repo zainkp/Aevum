@@ -19,9 +19,12 @@ export interface VaultAsset {
   storage?: 'encrypted_ipfs' | 'metadata_only';
   encrypted?: Pick<EncryptedAsset, 'metadata' | 'envelope'>;
   metadataState?: 'unlocked' | 'invalid';
+  releaseSynced?: boolean;
+  releaseEnvelopeHash?: string;
   title: string;
   category: AssetCategory;
   sharedWithMeera: boolean;
+  beneficiaryLabel?: string;
   updated: string;
   description: string;
   file?: AssetAttachment;
@@ -45,6 +48,25 @@ export interface Beneficiary {
 }
 
 export type OnChainVaultStatus = 'Active' | 'GracePeriod' | 'RecoveryEligible' | 'Recovered';
+
+export type OnChainVaultInspectionStatus =
+  | 'verified'
+  | 'no_provider'
+  | 'wrong_network'
+  | 'unsupported_network'
+  | 'contract_mismatch'
+  | 'no_contract_code'
+  | 'vault_not_found'
+  | 'error';
+
+export interface OnChainVaultInspection {
+  status: OnChainVaultInspectionStatus;
+  snapshot: OnChainVaultSnapshot | null;
+  activeChainId: number | null;
+  configuredContractAddress: `0x${string}` | null;
+  savedContractAddress: string | null;
+  message: string | null;
+}
 
 export interface OnChainVaultSnapshot {
   owner: string;
@@ -83,4 +105,35 @@ export interface CheckInRecord {
   date: string;
   time: string;
   gap?: string;
+}
+
+export type InheritanceAssetStatus = 'Locked' | 'Unlocked';
+
+export interface InheritanceAssetSummary {
+  assetId: string;
+  displayLabel: string;
+  category: AssetCategory;
+  storageStatus: 'metadata_only' | 'encrypted_ipfs' | null;
+  encryptionVersion: number | null;
+  releaseSynced: boolean;
+  updatedAt: string | null;
+}
+
+export interface InheritanceOwnerGroup {
+  linkId: string;
+  linkedAt: string;
+  ownerId: string;
+  ownerDisplayName: string;
+  ownerWallet: string;
+  vaultId: string;
+  onChainVaultId: string | null;
+  chainId: number | null;
+  contractAddress: string | null;
+  beneficiaryId: string;
+  beneficiaryWallet: string;
+  enrollmentGeneration: string;
+  publicKeyFingerprint: string | null;
+  registrationProof: unknown;
+  walletProof: unknown;
+  assets: InheritanceAssetSummary[];
 }

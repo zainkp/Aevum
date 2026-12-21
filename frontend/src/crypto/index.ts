@@ -33,4 +33,9 @@ export {
   importBeneficiaryPublicKey,
   publicKeyFingerprint,
 } from './beneficiaryKeys.ts';
+export {
+  importReleasePublicKey,
+  openReleasedBeneficiaryEnvelope,
+  sealBeneficiaryDekForRelease,
+} from './releaseEnvelope.ts';
 export { createBeneficiaryRecoveryKit, importBeneficiaryRecoveryKit } from './recoveryKit.ts';

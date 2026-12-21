@@ -1,16 +1,18 @@
 import {
   Archive,
   Clock,
+  Inbox,
   LayoutGrid,
   SlidersHorizontal,
   Users,
   X,
 } from 'lucide-react';
+import { useEffect } from 'react';
 import { NavLink, useLocation } from 'react-router-dom';
 import { useVault } from '../context/VaultContext';
 import { useEncryption } from '../context/EncryptionContext';
 import { encryptionLabel } from './VaultEncryptionControls';
-import { OpenDialMark } from './DialMark';
+import { AevumLogo } from './AevumLogo';
 
 interface SidebarProps {
   mobileOpen: boolean;
@@ -20,6 +22,7 @@ interface SidebarProps {
 const NAV_ITEMS = [
   { to: '/', label: 'Overview', icon: LayoutGrid, matchPrefix: '/' },
   { to: '/vault', label: 'My Vault', icon: Archive, matchPrefix: '/vault' },
+  { to: '/inheritance', label: 'Inheritance', icon: Inbox, matchPrefix: '/inheritance' },
   { to: '/beneficiaries', label: 'Beneficiaries', icon: Users, matchPrefix: '/beneficiaries' },
   { to: '/recovery', label: 'Recovery Settings', icon: SlidersHorizontal, matchPrefix: '/recovery' },
   { to: '/activity', label: 'Activity', icon: Clock, matchPrefix: '/activity' },
@@ -30,6 +33,15 @@ export function Sidebar({ mobileOpen, onCloseMobile }: SidebarProps) {
   const { hasVault } = useVault();
   const { status } = useEncryption();
 
+  useEffect(() => {
+    if (!mobileOpen) return;
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') onCloseMobile();
+    };
+    document.addEventListener('keydown', handleKeyDown);
+    return () => document.removeEventListener('keydown', handleKeyDown);
+  }, [mobileOpen, onCloseMobile]);
+
   const isNavActive = (prefix: string) => {
     if (prefix === '/') return pathname === '/';
     return pathname === prefix || pathname.startsWith(`${prefix}/`);
@@ -37,18 +49,18 @@ export function Sidebar({ mobileOpen, onCloseMobile }: SidebarProps) {
 
   return (
     <>
-      {mobileOpen && (
-        <div
-          className="fixed inset-0 z-30 bg-ink/30 lg:hidden"
-          onClick={onCloseMobile}
-          aria-hidden="true"
-        />
-      )}
+      <div
+        className={`fixed inset-0 z-30 bg-ink/30 lg:hidden transition-opacity duration-200 ease-out ${
+          mobileOpen ? 'opacity-100 pointer-events-auto' : 'opacity-0 pointer-events-none'
+        }`}
+        onClick={onCloseMobile}
+        aria-hidden="true"
+      />
 
       <aside
         aria-label="Primary navigation"
-        className={`w-[264px] shrink-0 min-h-screen bg-canvas border-r border-border flex flex-col justify-between fixed inset-y-0 left-0 z-40 transition-transform duration-state-change ease-state-change lg:translate-x-0 ${
-          mobileOpen ? 'translate-x-0' : '-translate-x-full'
+        className={`w-[264px] shrink-0 min-h-screen bg-canvas border-r border-border flex flex-col justify-between fixed inset-y-0 left-0 z-40 transition-[transform,visibility] duration-200 ease-out lg:translate-x-0 lg:visible ${
+          mobileOpen ? 'translate-x-0 visible' : '-translate-x-full invisible'
         }`}
       >
         <div>
@@ -56,10 +68,9 @@ export function Sidebar({ mobileOpen, onCloseMobile }: SidebarProps) {
             <NavLink
               to="/"
               onClick={onCloseMobile}
-              className="flex items-center gap-3 rounded-control focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage"
+              className="inline-flex items-center rounded-control focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage"
             >
-              <OpenDialMark size={26} />
-              <span className="font-title text-section-title text-ink tracking-tight">Aevum</span>
+              <AevumLogo className="h-[30px] w-auto" />
             </NavLink>
 
             <button

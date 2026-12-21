@@ -1,7 +1,7 @@
 import { AlertCircle } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { useAuth } from '../context/AuthContext';
-import { OpenDialMark } from './DialMark';
+import { AevumLogo } from './AevumLogo';
 
 interface AuthLayoutProps {
   title: string;
@@ -18,10 +18,7 @@ export function AuthLayout({ title, subtitle, children, footer }: AuthLayoutProp
       <div className="w-full max-w-[440px] mx-auto flex flex-col gap-lg">
         {/* Brand Header */}
         <div className="flex flex-col items-center text-center gap-3">
-          <div className="inline-flex items-center gap-3">
-            <OpenDialMark size={28} />
-            <span className="font-title text-section-title text-ink tracking-tight">Aevum</span>
-          </div>
+          <AevumLogo className="h-9 w-auto" />
           <p className="font-caption text-caption uppercase text-ink-secondary">
             Digital Continuity Vault
           </p>

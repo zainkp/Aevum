@@ -132,7 +132,7 @@ export function Topbar({ title, onOpenMobileNav }: TopbarProps) {
               aria-expanded={walletOpen}
               aria-label={`Wallet ${formatShortAddress(isMismatch ? address : savedAddress)}`}
               aria-haspopup="menu"
-              className={`min-h-[40px] sm:min-h-[44px] px-3 py-1.5 rounded-control border font-label text-label inline-flex items-center gap-2 transition-colors duration-state-change ease-state-change focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage ${
+              className={`min-h-[44px] px-3 py-1.5 rounded-control border font-label text-label inline-flex items-center gap-2 transition-[background-color,border-color,color,transform] duration-state-change ease-state-change active:scale-[0.985] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage ${
                 isMismatch
                   ? 'bg-amber-tint/70 border-amber/40 text-ink hover:bg-amber-tint'
                   : 'bg-sage-tint/70 border-sage/35 text-ink hover:bg-sage-tint'
@@ -153,7 +153,7 @@ export function Topbar({ title, onOpenMobileNav }: TopbarProps) {
               disabled={isConnecting}
               onClick={handleConnectClick}
               aria-label="Connect Wallet"
-              className="min-h-[40px] sm:min-h-[44px] px-3 py-1.5 rounded-control border border-border bg-surface text-ink font-label text-label inline-flex items-center gap-2 hover:bg-sunken transition-colors duration-state-change ease-state-change focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage disabled:opacity-60 whitespace-nowrap"
+              className="min-h-[44px] px-3 py-1.5 rounded-control border border-border bg-surface text-ink font-label text-label inline-flex items-center gap-2 hover:bg-sunken active:scale-[0.985] transition-[background-color,border-color,color,transform] duration-state-change ease-state-change focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage disabled:opacity-60 whitespace-nowrap"
             >
               <Wallet className="w-4 h-4 text-ink-secondary shrink-0" strokeWidth={1.75} />
               <span className="hidden sm:inline">
@@ -166,7 +166,7 @@ export function Topbar({ title, onOpenMobileNav }: TopbarProps) {
             <div
               role="menu"
               aria-label="Wallet menu"
-              className="absolute right-0 top-[56px] w-[280px] bg-surface border border-border rounded-card p-3 shadow-card z-30 flex flex-col gap-2"
+              className="animate-popover-in absolute right-0 top-[56px] w-[280px] bg-surface border border-border rounded-card p-3 shadow-card z-30 flex flex-col gap-2"
             >
               <div className="px-2.5 py-2 border-b border-border flex flex-col gap-1">
                 <span className="font-caption text-caption uppercase text-ink-secondary">
@@ -245,7 +245,7 @@ export function Topbar({ title, onOpenMobileNav }: TopbarProps) {
             <div
               role="dialog"
               aria-label="Notifications"
-              className="absolute right-0 top-[56px] w-[320px] bg-surface border border-border rounded-card p-md shadow-card z-30 flex flex-col gap-3"
+              className="animate-popover-in absolute right-0 top-[56px] w-[320px] max-w-[calc(100vw-2rem)] bg-surface border border-border rounded-card p-md shadow-card z-30 flex flex-col gap-3"
             >
               <div className="flex items-center justify-between">
                 <span className="font-caption text-caption uppercase text-ink-secondary">
@@ -254,7 +254,7 @@ export function Topbar({ title, onOpenMobileNav }: TopbarProps) {
                 <button
                   type="button"
                   onClick={() => setNotifOpen(false)}
-                  className="font-label text-caption text-ink-secondary hover:text-ink"
+                  className="min-h-[44px] px-2 -mr-2 -my-2 rounded-control font-label text-caption text-ink-secondary hover:text-ink hover:bg-sunken transition-colors duration-state-change focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage"
                 >
                   Close
                 </button>
@@ -263,15 +263,23 @@ export function Topbar({ title, onOpenMobileNav }: TopbarProps) {
                 <Link
                   to="/beneficiaries"
                   onClick={() => setNotifOpen(false)}
-                  className="p-3 rounded-control bg-sunken/70 border border-border flex items-start gap-2.5 hover:border-ink/25 transition-colors duration-state-change"
+                  className="p-3 rounded-control bg-sunken/70 border border-border flex items-start gap-2.5 hover:border-ink/25 transition-colors duration-state-change focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage"
                 >
-                  <Clock className="w-4 h-4 text-amber shrink-0 mt-0.5" strokeWidth={1.75} />
+                  {beneficiary.status === 'Verified' ? (
+                    <CheckCircle2 className="w-4 h-4 text-sage-deep shrink-0 mt-0.5" strokeWidth={1.75} />
+                  ) : (
+                    <Clock className="w-4 h-4 text-amber shrink-0 mt-0.5" strokeWidth={1.75} />
+                  )}
                   <div className="min-w-0">
                     <p className="font-body text-label text-ink">
-                      {beneficiary.name} has not accepted yet
+                      {beneficiary.status === 'Verified'
+                        ? `${beneficiary.name} is verified`
+                        : `${beneficiary.name} has not accepted yet`}
                     </p>
                     <p className="font-body text-caption text-ink-secondary mt-0.5">
-                      Invitation sent {beneficiary.invitedDate}
+                      {beneficiary.status === 'Verified'
+                        ? 'Ready for continuity recovery'
+                        : `Invitation sent ${beneficiary.invitedDate}`}
                     </p>
                   </div>
                 </Link>
@@ -301,14 +309,19 @@ export function Topbar({ title, onOpenMobileNav }: TopbarProps) {
             <span className="hidden md:inline font-label text-label text-ink max-w-[120px] xl:max-w-[180px] truncate">
               {displayName}
             </span>
-            <ChevronDown className="hidden sm:block w-4 h-4 text-ink-secondary" strokeWidth={1.75} />
+            <ChevronDown
+              className={`hidden sm:block w-4 h-4 text-ink-secondary transition-transform duration-200 ease-out ${
+                profileOpen ? 'rotate-180' : ''
+              }`}
+              strokeWidth={1.75}
+            />
           </button>
 
           {profileOpen && (
             <div
               role="menu"
               aria-label="Account menu"
-              className="absolute right-0 top-[56px] w-[260px] bg-surface border border-border rounded-card p-3 shadow-card z-30 flex flex-col gap-2"
+              className="animate-popover-in absolute right-0 top-[56px] w-[260px] bg-surface border border-border rounded-card p-3 shadow-card z-30 flex flex-col gap-2"
             >
               <div className="px-2.5 py-2 border-b border-border">
                 <p className="font-body text-body-medium text-ink truncate">{displayName}</p>

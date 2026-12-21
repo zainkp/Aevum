@@ -91,6 +91,7 @@ function AssetForm({ existingAsset }: { existingAsset?: VaultAsset }) {
   const [shareWithMeera, setShareWithMeera] = useState(
     existingAsset ? existingAsset.sharedWithMeera : true
   );
+  const [beneficiaryLabel, setBeneficiaryLabel] = useState(existingAsset?.beneficiaryLabel ?? '');
   const [showTitleError, setShowTitleError] = useState(false);
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -125,7 +126,9 @@ function AssetForm({ existingAsset }: { existingAsset?: VaultAsset }) {
       updateAsset(existingAsset.id, {
         title: title.trim(), category, description: description.trim(),
         file: mode === 'upload' ? attachedFile : undefined,
-        note: instruction.trim(), sharedWithMeera: shareWithMeera, isDraft,
+        note: instruction.trim(), sharedWithMeera: shareWithMeera,
+        beneficiaryLabel: shareWithMeera ? beneficiaryLabel.trim() : '',
+        isDraft,
       });
       navigate('/vault');
       return;
@@ -134,11 +137,20 @@ function AssetForm({ existingAsset }: { existingAsset?: VaultAsset }) {
     saving.current = true;
     setSaveError('');
     try {
+      const trimmedBeneficiaryLabel = shareWithMeera ? beneficiaryLabel.trim() : '';
       const result = await writer.save(retry ? null : {
         title, category, description, mode, file: mode === 'upload' ? file : undefined,
-        note: instruction, shareWithBeneficiary: shareWithMeera, isDraft,
+        note: instruction, shareWithBeneficiary: shareWithMeera,
+        ...(trimmedBeneficiaryLabel ? { beneficiaryLabel: trimmedBeneficiaryLabel } : {}),
+        isDraft,
       }, next => { if (mounted.current) setStage(next); });
-      if (mounted.current) navigate('/vault', { state: { completed: true, activitySaved: result.activitySaved } });
+      if (mounted.current) navigate('/vault', {
+        state: {
+          completed: true,
+          activitySaved: result.activitySaved,
+          releaseSynced: result.releaseSynced,
+        },
+      });
     } catch (error) {
       if (!mounted.current) return;
       setRetry(writer.hasPending());
@@ -438,6 +450,31 @@ function AssetForm({ existingAsset }: { existingAsset?: VaultAsset }) {
                   />
                 </button>
               </div>
+
+              {shareWithMeera && (
+                <div className="flex flex-col gap-sm pt-2 border-t border-border/70">
+                  <div className="flex items-baseline justify-between gap-2">
+                    <label htmlFor="asset-beneficiary-label" className="font-label text-label text-ink">
+                      Display label for beneficiary (optional)
+                    </label>
+                    <span className="font-caption text-caption text-ink-secondary tabular-nums">
+                      {beneficiaryLabel.length} / 120
+                    </span>
+                  </div>
+                  <input
+                    id="asset-beneficiary-label"
+                    type="text"
+                    maxLength={120}
+                    value={beneficiaryLabel}
+                    onChange={(e) => setBeneficiaryLabel(e.target.value)}
+                    placeholder={`e.g. ${category} item`}
+                    className="w-full min-h-[44px] px-3.5 py-2 rounded-control bg-surface border border-border font-body text-body text-ink placeholder:text-ink-tertiary focus:outline-none focus:border-sage focus:ring-2 focus:ring-sage/30"
+                  />
+                  <p className="font-body text-caption text-ink-secondary">
+                    Optional unencrypted label shown on your beneficiary’s Inheritance page before recovery. Leave blank to show only the category.
+                  </p>
+                </div>
+              )}
 
               <div className="pt-4 border-t border-border flex flex-wrap items-center justify-between gap-4">
                 <StatusPill tone={existingAsset ? 'sunken' : 'sage'} label={existingAsset ? 'Legacy · Unencrypted' : 'Encrypted on this device'} />

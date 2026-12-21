@@ -452,6 +452,9 @@
   "functions": {
     "pinata-signed-upload": {
       "verify_jwt": true
+    },
+    "beneficiary-account-link": {
+      "verify_jwt": true
     }
   },
 

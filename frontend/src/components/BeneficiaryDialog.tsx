@@ -40,6 +40,7 @@ export function BeneficiaryDialog({
   const [walletAddress, setWalletAddress] = useState(initialData?.walletAddress ?? '');
   const [note, setNote] = useState(initialData?.personalNote ?? '');
   const [acknowledged, setAcknowledged] = useState(Boolean(initialData));
+  const [walletChangeAcknowledged, setWalletChangeAcknowledged] = useState(false);
   const [walletError, setWalletError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -50,14 +51,32 @@ export function BeneficiaryDialog({
       setWalletAddress(initialData?.walletAddress ?? '');
       setNote(initialData?.personalNote ?? '');
       setAcknowledged(Boolean(initialData));
+      setWalletChangeAcknowledged(false);
       setWalletError(null);
     }
   }, [open, initialData]);
 
+  useEffect(() => {
+    if (!open) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') onClose();
+    };
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      document.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [open, onClose]);
+
   if (!open) return null;
 
   const firstName = fullName.trim().split(/\s+/)[0] || 'your beneficiary';
-  const canSubmit = fullName.trim().length > 0 && email.trim().length > 0 && acknowledged;
+  const replacingWallet = Boolean(initialData?.walletAddress &&
+    initialData.walletAddress.toLowerCase() !== walletAddress.trim().toLowerCase());
+  const canSubmit = fullName.trim().length > 0 && email.trim().length > 0 && acknowledged &&
+    (!replacingWallet || walletChangeAcknowledged);
 
   const validateWalletAddress = (raw: string): string | null | undefined => {
     const trimmed = raw.trim();
@@ -103,12 +122,17 @@ export function BeneficiaryDialog({
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-ink/30 flex items-center justify-center p-4 sm:p-lg">
+    <div
+      className="animate-quiet-fade fixed inset-0 z-50 bg-ink/30 flex items-center justify-center p-4 sm:p-lg"
+      onClick={(event) => {
+        if (event.target === event.currentTarget) onClose();
+      }}
+    >
       <div
         role="dialog"
         aria-modal="true"
         aria-labelledby="beneficiary-dialog-title"
-        className="w-full max-w-[540px] bg-surface border border-border rounded-card p-6 sm:p-card shadow-card flex flex-col gap-lg max-h-[90vh] overflow-y-auto"
+        className="animate-modal-in w-full max-w-[540px] bg-surface border border-border rounded-card p-6 sm:p-card shadow-card flex flex-col gap-lg max-h-[90vh] overflow-y-auto"
       >
         <div className="flex items-center justify-between gap-4">
           <h2
@@ -236,6 +260,15 @@ export function BeneficiaryDialog({
               I understand {firstName} can only access shared assets after a recovery
             </span>
           </label>
+
+          {replacingWallet && <label className="flex items-start gap-3 cursor-pointer">
+            <input type="checkbox" checked={walletChangeAcknowledged}
+              onChange={(event) => setWalletChangeAcknowledged(event.target.checked)}
+              className="mt-1 h-4 w-4 rounded border-border text-sage-deep focus:ring-sage" />
+            <span className="font-body text-body text-ink-secondary">
+              I understand that changing this wallet clears its current key registration and invalidates its outstanding invitations. Previously distributed asset keys remain usable with their original recovery kit.
+            </span>
+          </label>}
 
           <div className="pt-4 border-t border-border flex items-center justify-end gap-md">
             <button

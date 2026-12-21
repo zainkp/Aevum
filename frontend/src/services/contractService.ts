@@ -1,7 +1,12 @@
 import { BrowserProvider, Contract, Interface, ethers } from 'ethers';
-import { AEVUM_VAULT_ABI, getAevumVaultAddress } from '../contracts/aevumVault';
-import type { OnChainVaultSnapshot, OnChainVaultStatus } from '../types/aevum';
-import { getInjectedProvider } from './walletService';
+import { AEVUM_VAULT_ABI, getAevumVaultAddress } from '../contracts/aevumVault.ts';
+import type {
+  OnChainVaultInspection,
+  OnChainVaultInspectionStatus,
+  OnChainVaultSnapshot,
+  OnChainVaultStatus,
+} from '../types/aevum';
+import { getInjectedProvider, type InjectedEthereumProvider } from './injectedWallet.ts';
 
 const SECONDS_PER_DAY = 86_400;
 const contractInterface = new Interface(AEVUM_VAULT_ABI);
@@ -64,7 +69,8 @@ export function decodeContractError(err: unknown): string {
     reason?: unknown;
     shortMessage?: unknown;
     message?: unknown;
-    info?: { error?: { code?: unknown } };
+    error?: { message?: unknown };
+    info?: { error?: { code?: unknown; message?: unknown } };
   };
 
   if (
@@ -87,10 +93,18 @@ export function decodeContractError(err: unknown): string {
     }
   }
 
+  const nestedMessage =
+    typeof record.info?.error?.message === 'string' && record.info.error.message.trim()
+      ? record.info.error.message.trim()
+      : typeof record.error?.message === 'string' && record.error.message.trim()
+        ? record.error.message.trim()
+        : '';
+
   const combinedText = [
     typeof record.reason === 'string' ? record.reason : '',
     typeof record.shortMessage === 'string' ? record.shortMessage : '',
     typeof record.message === 'string' ? record.message : '',
+    nestedMessage,
   ]
     .filter(Boolean)
     .join(' ');
@@ -101,14 +115,103 @@ export function decodeContractError(err: unknown): string {
     }
   }
 
-  if (typeof record.shortMessage === 'string' && record.shortMessage.trim()) {
+  if (
+    typeof record.shortMessage === 'string' &&
+    record.shortMessage.trim() &&
+    (record.shortMessage.trim() !== 'missing revert data' || !nestedMessage)
+  ) {
     return record.shortMessage.trim();
+  }
+  if (nestedMessage) {
+    return nestedMessage;
   }
   if (typeof record.message === 'string' && record.message.trim()) {
     return record.message.trim();
   }
 
   return 'Smart contract transaction failed.';
+}
+
+function isVaultNotFoundError(err: unknown): boolean {
+  const rawData = extractErrorData(err);
+  if (rawData) {
+    try {
+      const parsed = contractInterface.parseError(rawData);
+      if (parsed?.name === 'VaultNotFound') return true;
+    } catch {
+      // Fall through to string matching
+    }
+  }
+  if (!err || typeof err !== 'object') return false;
+  const record = err as { reason?: unknown; shortMessage?: unknown; message?: unknown };
+  const combinedText = [
+    typeof record.reason === 'string' ? record.reason : '',
+    typeof record.shortMessage === 'string' ? record.shortMessage : '',
+    typeof record.message === 'string' ? record.message : '',
+  ]
+    .filter(Boolean)
+    .join(' ');
+  return (
+    combinedText.includes('VaultNotFound') ||
+    combinedText.includes(CUSTOM_ERROR_MESSAGES.VaultNotFound)
+  );
+}
+
+export function isStaleOnChainStatus(status: OnChainVaultInspectionStatus | null | undefined): boolean {
+  return (
+    status === 'vault_not_found' ||
+    status === 'contract_mismatch' ||
+    status === 'no_contract_code'
+  );
+}
+
+interface RawVaultTuple {
+  owner: string;
+  createdAt: bigint;
+  recovered: boolean;
+  beneficiary: string;
+  lastCheckIn: bigint;
+  checkInInterval: bigint;
+  gracePeriod: bigint;
+  recoveredAt: bigint;
+}
+
+function mapOnChainSnapshot(
+  vaultData: RawVaultTuple,
+  statusIndex: bigint,
+  deadlines: [bigint, bigint]
+): OnChainVaultSnapshot {
+  const status = STATUS_FROM_INDEX[Number(statusIndex)] ?? 'Active';
+  return {
+    owner: ethers.getAddress(vaultData.owner),
+    beneficiary:
+      vaultData.beneficiary === ethers.ZeroAddress
+        ? ethers.ZeroAddress
+        : ethers.getAddress(vaultData.beneficiary),
+    createdAt: Number(vaultData.createdAt),
+    lastCheckIn: Number(vaultData.lastCheckIn),
+    checkInInterval: Number(vaultData.checkInInterval),
+    gracePeriod: Number(vaultData.gracePeriod),
+    recovered: Boolean(vaultData.recovered),
+    recoveredAt: Number(vaultData.recoveredAt),
+    status,
+    checkInDeadline: Number(deadlines[0]),
+    recoveryEligibleAt: Number(deadlines[1]),
+  };
+}
+
+async function readContractSnapshot(
+  provider: BrowserProvider,
+  contractAddress: string,
+  onChainVaultId: string
+): Promise<OnChainVaultSnapshot> {
+  const contract = new Contract(contractAddress, AEVUM_VAULT_ABI, provider);
+  const [vaultData, statusIndex, deadlines] = await Promise.all([
+    contract.getVault(onChainVaultId) as Promise<RawVaultTuple>,
+    contract.getVaultStatus(onChainVaultId) as Promise<bigint>,
+    contract.getDeadlines(onChainVaultId) as Promise<[bigint, bigint]>,
+  ]);
+  return mapOnChainSnapshot(vaultData, statusIndex, deadlines);
 }
 
 async function getContractWithSigner() {
@@ -136,12 +239,142 @@ async function getContractWithSigner() {
   return { contract, contractAddress, chainId };
 }
 
+export async function inspectOnChainVaultState(params: {
+  onChainVaultId: string;
+  chainId: number;
+  savedContractAddress?: string | null;
+  injected?: InjectedEthereumProvider | null;
+}): Promise<OnChainVaultInspection> {
+  const configuredContractAddress = getAevumVaultAddress(params.chainId);
+  const savedContractAddress = params.savedContractAddress?.trim() || null;
+
+  if (!configuredContractAddress) {
+    return {
+      status: 'unsupported_network',
+      snapshot: null,
+      activeChainId: null,
+      configuredContractAddress: null,
+      savedContractAddress,
+      message: `AevumVault is not configured for chain ID ${params.chainId}.`,
+    };
+  }
+
+  const injected = params.injected === undefined ? getInjectedProvider() : params.injected;
+  if (!injected) {
+    return {
+      status: 'no_provider',
+      snapshot: null,
+      activeChainId: null,
+      configuredContractAddress,
+      savedContractAddress,
+      message: 'Connect an Ethereum browser wallet to verify live on-chain state.',
+    };
+  }
+
+  let provider: BrowserProvider;
+  let activeChainId: number;
+  try {
+    provider = new BrowserProvider(injected);
+    const activeNetwork = await provider.getNetwork();
+    activeChainId = Number(activeNetwork.chainId);
+  } catch (err) {
+    return {
+      status: 'error',
+      snapshot: null,
+      activeChainId: null,
+      configuredContractAddress,
+      savedContractAddress,
+      message: decodeContractError(err),
+    };
+  }
+
+  if (activeChainId !== params.chainId) {
+    return {
+      status: 'wrong_network',
+      snapshot: null,
+      activeChainId,
+      configuredContractAddress,
+      savedContractAddress,
+      message: `Wallet is on chain ID ${activeChainId}; switch to chain ID ${params.chainId} to read live on-chain state.`,
+    };
+  }
+
+  if (
+    savedContractAddress &&
+    savedContractAddress.toLowerCase() !== configuredContractAddress.toLowerCase()
+  ) {
+    return {
+      status: 'contract_mismatch',
+      snapshot: null,
+      activeChainId,
+      configuredContractAddress,
+      savedContractAddress,
+      message: `Saved contract address (${savedContractAddress}) does not match the current deployment (${configuredContractAddress}) on chain ${params.chainId}.`,
+    };
+  }
+
+  try {
+    const snapshot = await readContractSnapshot(
+      provider,
+      configuredContractAddress,
+      params.onChainVaultId
+    );
+    return {
+      status: 'verified',
+      snapshot,
+      activeChainId,
+      configuredContractAddress,
+      savedContractAddress,
+      message: null,
+    };
+  } catch (err) {
+    if (isVaultNotFoundError(err)) {
+      return {
+        status: 'vault_not_found',
+        snapshot: null,
+        activeChainId,
+        configuredContractAddress,
+        savedContractAddress,
+        message:
+          params.chainId === 31337
+            ? 'Vault was not found on-chain for Hardhat Local (31337). The local node may have been restarted and AevumVault redeployed.'
+            : CUSTOM_ERROR_MESSAGES.VaultNotFound,
+      };
+    }
+
+    try {
+      const code = await provider.getCode(configuredContractAddress);
+      if (!code || code === '0x') {
+        return {
+          status: 'no_contract_code',
+          snapshot: null,
+          activeChainId,
+          configuredContractAddress,
+          savedContractAddress,
+          message: `No AevumVault contract bytecode is deployed at ${configuredContractAddress} on chain ID ${params.chainId}.`,
+        };
+      }
+    } catch {
+      // Ignore getCode failures and fall through to decoded contract/RPC error.
+    }
+
+    return {
+      status: 'error',
+      snapshot: null,
+      activeChainId,
+      configuredContractAddress,
+      savedContractAddress,
+      message: decodeContractError(err),
+    };
+  }
+}
+
 export async function fetchOnChainVaultSnapshot(
   onChainVaultId: string,
-  chainId: number
+  chainId: number,
+  injected = getInjectedProvider()
 ): Promise<OnChainVaultSnapshot | null> {
   const contractAddress = getAevumVaultAddress(chainId);
-  const injected = getInjectedProvider();
   if (!contractAddress || !injected) {
     return null;
   }
@@ -153,40 +386,7 @@ export async function fetchOnChainVaultSnapshot(
       return null;
     }
 
-    const contract = new Contract(contractAddress, AEVUM_VAULT_ABI, provider);
-    const [vaultData, statusIndex, deadlines] = await Promise.all([
-      contract.getVault(onChainVaultId) as Promise<{
-        owner: string;
-        createdAt: bigint;
-        recovered: boolean;
-        beneficiary: string;
-        lastCheckIn: bigint;
-        checkInInterval: bigint;
-        gracePeriod: bigint;
-        recoveredAt: bigint;
-      }>,
-      contract.getVaultStatus(onChainVaultId) as Promise<bigint>,
-      contract.getDeadlines(onChainVaultId) as Promise<[bigint, bigint]>,
-    ]);
-
-    const status = STATUS_FROM_INDEX[Number(statusIndex)] ?? 'Active';
-
-    return {
-      owner: ethers.getAddress(vaultData.owner),
-      beneficiary:
-        vaultData.beneficiary === ethers.ZeroAddress
-          ? ethers.ZeroAddress
-          : ethers.getAddress(vaultData.beneficiary),
-      createdAt: Number(vaultData.createdAt),
-      lastCheckIn: Number(vaultData.lastCheckIn),
-      checkInInterval: Number(vaultData.checkInInterval),
-      gracePeriod: Number(vaultData.gracePeriod),
-      recovered: Boolean(vaultData.recovered),
-      recoveredAt: Number(vaultData.recoveredAt),
-      status,
-      checkInDeadline: Number(deadlines[0]),
-      recoveryEligibleAt: Number(deadlines[1]),
-    };
+    return await readContractSnapshot(provider, contractAddress, onChainVaultId);
   } catch {
     return null;
   }

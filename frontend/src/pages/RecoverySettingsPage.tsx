@@ -13,6 +13,7 @@ import {
 import { useVault } from '../context/VaultContext';
 import { useWallet } from '../context/WalletContext';
 import { getAevumVaultAddress } from '../contracts/aevumVault';
+import { isStaleOnChainStatus } from '../services/contractService';
 import { formatShortAddress, getChainLabel } from '../services/walletService';
 import type { OnChainVaultStatus } from '../types/aevum';
 import { formatShortDateTime, useCurrentDate } from '../utils/dateUtils';
@@ -50,10 +51,14 @@ export function RecoverySettingsPage() {
     onChainChainId,
     contractAddress,
     onChainSnapshot,
+    onChainInspection,
     isOnChainBusy,
     onChainError,
+    onChainNotice,
     clearOnChainError,
+    clearOnChainNotice,
     activateVaultOnChain,
+    reRegisterVaultOnChain,
     refreshOnChainState,
     recordCheckIn,
     updateSchedule,
@@ -88,6 +93,25 @@ export function RecoverySettingsPage() {
   const beneficiaryFirstName = beneficiary?.name.split(' ')[0] ?? 'your beneficiary';
   const isWalletMismatch = Boolean(savedAddress && address && !isVerified);
   const deployedOnCurrentChain = Boolean(getAevumVaultAddress(chainId));
+  const isOnChainVerified = Boolean(
+    onChainVaultId && onChainSnapshot && onChainInspection?.status === 'verified'
+  );
+  const isOnChainStale = Boolean(
+    onChainVaultId && isStaleOnChainStatus(onChainInspection?.status)
+  );
+  const isWrongChain = Boolean(onChainVaultId && onChainInspection?.status === 'wrong_network');
+  const isLocalChainTarget = onChainChainId === 31337 || chainId === 31337;
+  const canReRegisterLocal = Boolean(
+    onChainVaultId &&
+      isOnChainStale &&
+      isLocalChainTarget &&
+      savedAddress &&
+      isVerified &&
+      isConnected &&
+      chainId === 31337 &&
+      deployedOnCurrentChain &&
+      !isOnChainBusy
+  );
   const canActivateOnChain =
     !onChainVaultId &&
     Boolean(savedAddress) &&
@@ -139,9 +163,9 @@ export function RecoverySettingsPage() {
     },
     {
       label: 'Cancelling needs a wallet confirmation',
-      status: onChainVaultId ? 'Active' : 'Planned',
-      tone: onChainVaultId ? 'sage' : 'sunken',
-      icon: onChainVaultId ? CheckCircle2 : Clock,
+      status: isOnChainVerified ? 'Active' : 'Planned',
+      tone: isOnChainVerified ? 'sage' : 'sunken',
+      icon: isOnChainVerified ? CheckCircle2 : Clock,
     },
   ];
 
@@ -167,15 +191,37 @@ export function RecoverySettingsPage() {
 
   const handleSwitchToLocalhost = async () => {
     clearOnChainError();
+    clearOnChainNotice();
     setIsSwitchingNetwork(true);
     try {
       await switchToLocalhost();
+      if (onChainVaultId) {
+        await refreshOnChainState();
+      }
     } finally {
       setIsSwitchingNetwork(false);
     }
   };
 
   const snapshotStatusPill = onChainSnapshot ? getSnapshotStatusPill(onChainSnapshot.status) : null;
+  const card5Pill = !onChainVaultId
+    ? { tone: 'sunken' as StatusTone, icon: Clock, label: 'Draft (Off-chain)' }
+    : isOnChainVerified
+      ? { tone: 'sage' as StatusTone, icon: ShieldCheck, label: 'Protected On-Chain' }
+      : isOnChainStale
+        ? { tone: 'amber' as StatusTone, icon: AlertCircle, label: 'Stale On-Chain State' }
+        : isWrongChain
+          ? { tone: 'amber' as StatusTone, icon: AlertCircle, label: 'Wrong Network' }
+          : { tone: 'sunken' as StatusTone, icon: Clock, label: 'Unverified On-Chain' };
+
+  const staleReRegisterHint =
+    !savedAddress || !isVerified
+      ? 'Connect and verify your Vault Ownership Wallet above before re-registering.'
+      : !isConnected
+        ? 'Unlock or connect your browser wallet to sign the re-registration transaction.'
+        : chainId !== 31337
+          ? `Switch your wallet from ${getChainLabel(chainId)} to Hardhat Local (31337) to re-register.`
+          : null;
 
   return (
     <AppShell title="Recovery Settings">
@@ -460,16 +506,20 @@ export function RecoverySettingsPage() {
             <div>
               <h2 className="font-body text-card-title text-ink">On-Chain Vault Protection</h2>
               <p className="font-body text-body text-ink-secondary mt-1 text-pretty">
-                {onChainVaultId
-                  ? 'Your continuity schedule and deadlines are anchored to the AevumVault smart contract.'
-                  : 'Anchor your vault continuity schedule on-chain so check-ins and recovery timing are enforced by AevumVault.sol.'}
+                {!onChainVaultId
+                  ? 'Anchor your vault continuity schedule on-chain so check-ins and recovery timing are enforced by AevumVault.sol.'
+                  : isOnChainVerified
+                    ? 'Your continuity schedule and deadlines are anchored to the AevumVault smart contract.'
+                    : isOnChainStale
+                      ? 'A saved on-chain vault reference was found, but the vault could not be verified on the current deployment.'
+                      : 'Verify your live on-chain vault state using the connected wallet on the saved network.'}
               </p>
             </div>
 
             <StatusPill
-              tone={onChainVaultId ? 'sage' : 'sunken'}
-              icon={onChainVaultId ? ShieldCheck : Clock}
-              label={onChainVaultId ? 'Protected On-Chain' : 'Draft (Off-chain)'}
+              tone={card5Pill.tone}
+              icon={card5Pill.icon}
+              label={card5Pill.label}
             />
           </div>
 
@@ -517,9 +567,25 @@ export function RecoverySettingsPage() {
                 <dd>
                   {snapshotStatusPill ? (
                     <StatusPill tone={snapshotStatusPill.tone} label={snapshotStatusPill.label} />
-                  ) : (
+                  ) : isOnChainStale ? (
+                    <StatusPill
+                      tone="amber"
+                      icon={AlertCircle}
+                      label={
+                        onChainInspection?.status === 'contract_mismatch'
+                          ? 'Deployment mismatch'
+                          : onChainInspection?.status === 'no_contract_code'
+                            ? 'Contract missing'
+                            : 'Not found on-chain'
+                      }
+                    />
+                  ) : isWrongChain ? (
                     <span className="font-body text-label text-ink-secondary">
                       Switch wallet to {getChainLabel(onChainChainId)} to read live state
+                    </span>
+                  ) : (
+                    <span className="font-body text-label text-ink-secondary">
+                      {onChainInspection?.message ?? 'Click Refresh On-Chain State to verify live state'}
                     </span>
                   )}
                 </dd>
@@ -527,12 +593,25 @@ export function RecoverySettingsPage() {
 
               <div className="flex flex-wrap items-baseline justify-between gap-2 pt-2 border-t border-border/70">
                 <dt className="font-caption text-caption uppercase text-ink-secondary">
-                  Contract address
+                  {isOnChainStale && onChainInspection?.configuredContractAddress
+                    ? 'Saved contract address'
+                    : 'Contract address'}
                 </dt>
                 <dd className="font-mono text-[13px] text-ink break-all">
                   {contractAddress ?? '—'}
                 </dd>
               </div>
+
+              {isOnChainStale && onChainInspection?.configuredContractAddress && (
+                <div className="flex flex-wrap items-baseline justify-between gap-2 pt-2 border-t border-border/70">
+                  <dt className="font-caption text-caption uppercase text-ink-secondary">
+                    Current deployment
+                  </dt>
+                  <dd className="font-mono text-[13px] text-ink break-all">
+                    {onChainInspection.configuredContractAddress}
+                  </dd>
+                </div>
+              )}
 
               <div className="flex flex-wrap items-baseline justify-between gap-2 pt-2 border-t border-border/70">
                 <dt className="font-caption text-caption uppercase text-ink-secondary">
@@ -576,6 +655,92 @@ export function RecoverySettingsPage() {
             </dl>
           )}
 
+          {isOnChainStale && (
+            <div
+              role="status"
+              className="p-3.5 rounded-control bg-amber-tint/40 border border-amber/40 flex flex-col gap-2.5"
+            >
+              <div className="flex items-start gap-2.5">
+                <AlertCircle className="w-4 h-4 text-amber shrink-0 mt-0.5" strokeWidth={1.75} />
+                <div className="flex flex-col gap-1">
+                  <span className="font-label text-label text-ink">
+                    Stale local-chain state detected
+                  </span>
+                  <span className="font-body text-label text-ink-secondary text-pretty">
+                    {onChainInspection?.message}
+                  </span>
+                  {isLocalChainTarget && (
+                    <span className="font-body text-caption text-ink-secondary text-pretty">
+                      Re-registering re-anchors your existing vault ID and schedule on the current Hardhat deployment without modifying encrypted assets, owner encryption keys, or beneficiary recovery data.
+                    </span>
+                  )}
+                  {isLocalChainTarget && staleReRegisterHint && (
+                    <span className="font-body text-caption text-ink text-pretty">
+                      {staleReRegisterHint}
+                    </span>
+                  )}
+                </div>
+              </div>
+              {isConnected && chainId !== 31337 && isLocalChainTarget && (
+                <div className="flex justify-end">
+                  <button
+                    type="button"
+                    disabled={isSwitchingNetwork}
+                    onClick={() => void handleSwitchToLocalhost()}
+                    className="min-h-[36px] px-3.5 py-1.5 rounded-control border border-ink bg-surface text-ink font-label text-label hover:bg-sunken transition-colors duration-state-change ease-state-change focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage disabled:opacity-60"
+                  >
+                    {isSwitchingNetwork
+                      ? 'Switching network…'
+                      : 'Switch to Hardhat Local (31337)'}
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
+
+          {isWrongChain && onChainChainId === 31337 && (
+            <div
+              role="status"
+              className="p-3.5 rounded-control bg-sunken border border-border flex flex-wrap items-center justify-between gap-3"
+            >
+              <div className="flex items-start gap-2.5 flex-1 min-w-[220px]">
+                <AlertCircle className="w-4 h-4 text-amber shrink-0 mt-0.5" strokeWidth={1.75} />
+                <span className="font-body text-label text-ink">
+                  {onChainInspection?.message}
+                </span>
+              </div>
+              <button
+                type="button"
+                disabled={isSwitchingNetwork}
+                onClick={() => void handleSwitchToLocalhost()}
+                className="min-h-[36px] px-3.5 py-1.5 rounded-control border border-ink bg-surface text-ink font-label text-label hover:bg-sunken transition-colors duration-state-change ease-state-change focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage disabled:opacity-60 shrink-0"
+              >
+                {isSwitchingNetwork
+                  ? 'Switching network…'
+                  : 'Switch to Hardhat Local (31337)'}
+              </button>
+            </div>
+          )}
+
+          {onChainNotice && !onChainError && (
+            <div
+              role="status"
+              className="p-3.5 rounded-control bg-sage-tint/40 border border-sage/40 flex items-start justify-between gap-3 text-sage-deep"
+            >
+              <div className="flex items-start gap-2.5">
+                <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" strokeWidth={1.75} />
+                <span className="font-label text-label">{onChainNotice}</span>
+              </div>
+              <button
+                type="button"
+                onClick={clearOnChainNotice}
+                className="font-label text-caption text-ink-secondary hover:text-ink shrink-0"
+              >
+                Dismiss
+              </button>
+            </div>
+          )}
+
           {onChainError && (
             <div
               role="alert"
@@ -607,15 +772,28 @@ export function RecoverySettingsPage() {
                 <span>{isOnChainBusy ? 'Activating on-chain…' : 'Activate Vault On-Chain'}</span>
               </button>
             ) : (
-              <button
-                type="button"
-                disabled={isOnChainBusy}
-                onClick={() => void refreshOnChainState()}
-                className="min-h-[44px] px-4 py-2 rounded-control border border-ink bg-surface text-ink font-label text-label inline-flex items-center gap-2 hover:bg-sunken transition-colors duration-state-change ease-state-change focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage disabled:opacity-60"
-              >
-                <RefreshCw className="w-4 h-4" strokeWidth={1.75} />
-                <span>Refresh On-Chain State</span>
-              </button>
+              <>
+                <button
+                  type="button"
+                  disabled={isOnChainBusy}
+                  onClick={() => void refreshOnChainState()}
+                  className="min-h-[44px] px-4 py-2 rounded-control border border-ink bg-surface text-ink font-label text-label inline-flex items-center gap-2 hover:bg-sunken transition-colors duration-state-change ease-state-change focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage disabled:opacity-60"
+                >
+                  <RefreshCw className={`w-4 h-4 ${isOnChainBusy ? 'animate-spin' : ''}`} strokeWidth={1.75} />
+                  <span>{isOnChainBusy ? 'Refreshing…' : 'Refresh On-Chain State'}</span>
+                </button>
+                {isOnChainStale && isLocalChainTarget && (
+                  <button
+                    type="button"
+                    disabled={!canReRegisterLocal}
+                    onClick={() => void reRegisterVaultOnChain()}
+                    className="min-h-[44px] px-5 py-2.5 rounded-control bg-ink text-surface font-label text-label inline-flex items-center gap-2 hover:bg-ink/90 transition-colors duration-state-change ease-state-change focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage focus-visible:ring-offset-2 focus-visible:ring-offset-surface disabled:bg-sunken disabled:text-ink-secondary disabled:border disabled:border-border disabled:cursor-not-allowed"
+                  >
+                    <ShieldCheck className="w-4 h-4" strokeWidth={1.75} />
+                    <span>{isOnChainBusy ? 'Re-registering…' : 'Re-register Vault On-Chain'}</span>
+                  </button>
+                )}
+              </>
             )}
           </footer>
         </article>

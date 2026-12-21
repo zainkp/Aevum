@@ -12,11 +12,17 @@ export type SaveStage = 'Preparing asset' | 'Encrypting' | 'Uploading encrypted 
 export class AssetSaveError extends Error {}
 
 type Confirm = (owner: string, vault: string, asset: VaultAsset, event: ActivityEvent | null) => void;
+type SyncRelease = (
+  asset: VaultAsset,
+  key: CryptoKey,
+  signal: AbortSignal,
+  check: () => void
+) => Promise<string>;
 
 // One writer per unlocked vault. Only the serialized insert survives a failed database write.
 export function createAssetWriter(
   session: Pick<ReturnType<typeof createEncryptionSession>, 'withOwnerKey'>,
-  owner: string, vault: string, confirm: Confirm
+  owner: string, vault: string, confirm: Confirm, syncRelease?: SyncRelease
 ) {
   let active: AbortController | null = null;
   let pending: EncryptedInsert | null = null;
@@ -82,9 +88,11 @@ export function createAssetWriter(
             ipfsCid = await uploadEncryptedFile(vault, encrypted.file, signal, check);
             check();
           }
+          const trimmedLabel = input.shareWithBeneficiary ? input.beneficiaryLabel?.trim() ?? '' : '';
           pending = {
             id, owner_id: owner, vault_id: vault, category: input.category, is_draft: input.isDraft,
             recovery_status: input.isDraft ? 'draft' : 'secured',
+            ...(trimmedLabel ? { beneficiary_label: trimmedLabel } : {}),
             ...serializeAssetEncryption(encrypted, { shareWithBeneficiary: input.shareWithBeneficiary, ipfsCid }),
           };
           lifetime = unlocked;
@@ -108,8 +116,21 @@ export function createAssetWriter(
         check();
         confirm(owner, vault, asset, event);
         clearPending();
+        let releaseSynced: boolean | undefined;
+        if (syncRelease && asset.encryptionVersion === 1 && asset.sharedWithMeera && !asset.isDraft) {
+          try {
+            await syncRelease(asset, key, signal, check);
+            releaseSynced = true;
+          } catch {
+            check();
+            // Failed synchronization leaves the owner's asset saved and usable with Key pending.
+            releaseSynced = false;
+          }
+        }
         advance('Completed');
-        return { activitySaved: !!event };
+        return releaseSynced === undefined
+          ? { activitySaved: !!event }
+          : { activitySaved: !!event, releaseSynced };
       });
     } catch (error) {
       if (error instanceof AssetSaveError) throw error;

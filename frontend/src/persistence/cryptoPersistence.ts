@@ -10,6 +10,14 @@ import {
   type EncryptedMetadata,
   type OwnerKeyRecord,
 } from '../crypto/index.ts';
+import {
+  canonicalEnvelopeHash,
+  normalizeReleaseContext,
+  parseSealedEnvelope,
+  type OwnerReleaseAuthorization,
+  type ReleaseContext,
+  type SealedEnvelopePayload,
+} from '../../../shared/releaseContract.mts';
 import { parseKdfSalt } from '../crypto/kdf.ts';
 import { check, fields, readBytes } from '../crypto/validation.ts';
 
@@ -123,8 +131,8 @@ export async function deserializeBeneficiaryKey(
   return key;
 }
 
-const TAG_BYTES = 16;
-const MAX_FILE_BYTES = 10 * 1024 * 1024;
+export const TAG_BYTES = 16;
+export const MAX_FILE_BYTES = 10 * 1024 * 1024;
 const REDACTED = {
   title: 'Encrypted asset',
   description: '',
@@ -227,5 +235,95 @@ export function deserializeAssetEncryption(
     metadata,
     envelope,
     file: { version: 1, iv: storage.encryption_iv, ciphertext: fileCiphertext },
+  };
+}
+
+export interface ReleaseEnvelopeColumns {
+  vault_id: string;
+  asset_id: string;
+  owner_id: string;
+  beneficiary_id: string;
+  enrollment_generation: string;
+  status: 'active' | 'retired';
+  release_version: 1;
+  chain_id: number;
+  contract_address: string;
+  on_chain_vault_id: string;
+  beneficiary_wallet: string;
+  public_key_fingerprint: string;
+  registration_digest: string;
+  release_key_id: string;
+  release_key_fingerprint: string;
+  envelope_hash: string;
+  sealed_envelope: SealedEnvelopePayload;
+  owner_authorization: OwnerReleaseAuthorization;
+}
+
+export function serializeReleaseEnvelope(
+  scope: { ownerId: string; beneficiaryId: string },
+  context: ReleaseContext,
+  sealedEnvelope: SealedEnvelopePayload,
+  ownerAuthorization: OwnerReleaseAuthorization
+): ReleaseEnvelopeColumns {
+  const c = normalizeReleaseContext(context);
+  const sealed = parseSealedEnvelope(sealedEnvelope);
+  const hash = canonicalEnvelopeHash(sealed, c);
+  check(ownerAuthorization.envelopeHash === hash);
+  check(ownerAuthorization.vaultId === c.vaultId && ownerAuthorization.assetId === c.assetId);
+  check(ownerAuthorization.enrollmentGeneration === c.enrollmentGeneration);
+  check(ownerAuthorization.beneficiary === c.beneficiary && ownerAuthorization.owner === c.owner);
+  check(ownerAuthorization.publicKeyFingerprint === c.publicKeyFingerprint);
+  check(ownerAuthorization.releaseKeyId === c.releaseKeyId && ownerAuthorization.releaseKeyFingerprint === c.releaseKeyFingerprint);
+  // Ensure no raw beneficiary-wrapped DEK field leaked into sealedEnvelope.
+  check(!('wrappedDek' in sealed));
+  return {
+    vault_id: c.vaultId,
+    asset_id: c.assetId,
+    owner_id: scope.ownerId.toLowerCase(),
+    beneficiary_id: scope.beneficiaryId.toLowerCase(),
+    enrollment_generation: c.enrollmentGeneration,
+    status: 'active',
+    release_version: 1,
+    chain_id: c.chainId,
+    contract_address: c.contractAddress,
+    on_chain_vault_id: c.onChainVaultId,
+    beneficiary_wallet: c.beneficiary,
+    public_key_fingerprint: c.publicKeyFingerprint,
+    registration_digest: c.registrationDigest,
+    release_key_id: c.releaseKeyId,
+    release_key_fingerprint: c.releaseKeyFingerprint,
+    envelope_hash: hash,
+    sealed_envelope: sealed,
+    owner_authorization: ownerAuthorization,
+  };
+}
+
+export function deserializeReleaseEnvelope(row: ReleaseEnvelopeColumns) {
+  check(row.release_version === 1);
+  check(row.status === 'active' || row.status === 'retired');
+  const context = normalizeReleaseContext({
+    chainId: row.chain_id,
+    contractAddress: row.contract_address,
+    onChainVaultId: row.on_chain_vault_id,
+    vaultId: row.vault_id,
+    assetId: row.asset_id,
+    owner: row.owner_authorization.owner,
+    beneficiary: row.beneficiary_wallet,
+    publicKeyFingerprint: row.public_key_fingerprint,
+    enrollmentGeneration: row.enrollment_generation,
+    registrationDigest: row.registration_digest,
+    releaseKeyId: row.release_key_id,
+    releaseKeyFingerprint: row.release_key_fingerprint,
+  });
+  const sealedEnvelope = parseSealedEnvelope(row.sealed_envelope);
+  const expectedHash = canonicalEnvelopeHash(sealedEnvelope, context);
+  check(row.envelope_hash.toLowerCase() === expectedHash);
+  check(row.owner_authorization.envelopeHash.toLowerCase() === expectedHash);
+  return {
+    context,
+    sealedEnvelope,
+    envelopeHash: expectedHash,
+    status: row.status,
+    ownerAuthorization: row.owner_authorization,
   };
 }

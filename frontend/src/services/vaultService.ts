@@ -12,6 +12,8 @@ import {
   deserializeAssetEncryption, type AssetEncryptionColumns, type serializeOwnerKeyRecord, type VaultEncryptionColumns,
 } from '../persistence/cryptoPersistence';
 import { isFileCid } from './ipfsCid.ts';
+import { readRegistrationState } from './registrationPersistence.ts';
+import { fetchActiveReleaseAssetHashes } from './releaseService.ts';
 import type {
   ActivityCategory,
   ActivityEvent,
@@ -78,6 +80,7 @@ interface AssetRow extends Omit<AssetEncryptionColumns, 'encryption_version' | '
   description: string | null;
   note: string | null;
   share_with_beneficiary: boolean | null;
+  beneficiary_label?: string | null;
   is_draft: boolean | null;
   recovery_status: string;
   encryption_version: number | null;
@@ -246,6 +249,7 @@ function mapAssetRow(row: AssetRow): VaultAsset {
     title: legacy ? row.title : 'Encrypted asset',
     category: toAssetCategory(row.category),
     sharedWithMeera: Boolean(row.share_with_beneficiary),
+    ...(row.beneficiary_label ? { beneficiaryLabel: row.beneficiary_label } : {}),
     updated: formatShortDate(row.updated_at || row.created_at),
     description: legacy ? row.description ?? '' : '',
     file: legacy && row.file_name
@@ -341,8 +345,46 @@ function mapActivityEventRow(row: ActivityEventRow): ActivityEvent {
   };
 }
 
-const ASSET_COLUMNS =
+const ASSET_COLUMNS_BASE =
   'id, vault_id, owner_id, title, category, description, note, share_with_beneficiary, is_draft, recovery_status, file_name, file_size_label, created_at, updated_at, encryption_version, encrypted_metadata, encrypted_dek_envelope, encryption_algorithm, encryption_iv, storage_status, ipfs_cid, file_size_bytes, file_mime_type';
+const ASSET_COLUMNS = `${ASSET_COLUMNS_BASE}, beneficiary_label`;
+
+function isMissingBeneficiaryLabelError(error: { code?: string; message?: string } | null): boolean {
+  if (!error) return false;
+  return (
+    ['42703', 'PGRST204'].includes(error.code ?? '') &&
+    /beneficiary_label/i.test(error.message ?? '')
+  );
+}
+
+export async function readOwnerFileAsset(ownerId: string, vaultId: string, assetId: string, signal: AbortSignal) {
+  const { data, error } = await getClient()
+    .from('assets')
+    .select(ASSET_COLUMNS_BASE)
+    .eq('id', assetId)
+    .eq('vault_id', vaultId)
+    .eq('owner_id', ownerId)
+    .abortSignal(AbortSignal.any([signal, AbortSignal.timeout(20_000)]))
+    .single<AssetRow>();
+  signal.throwIfAborted();
+  if (error || !data || data.owner_id !== ownerId || data.vault_id !== vaultId || data.id !== assetId ||
+      data.encryption_version !== 1 || data.storage_status !== 'encrypted_ipfs') {
+    throw new Error('Could not verify this file in your vault. Try again.');
+  }
+  return { ...data, encryption_version: 1 as const };
+}
+
+export async function fetchEnrollmentBeneficiaryWallet(ownerId: string, vaultId: string, beneficiaryId: string) {
+  const { data, error } = await getClient()
+    .from('vault_beneficiaries')
+    .select('wallet_address')
+    .eq('owner_id', ownerId)
+    .eq('vault_id', vaultId)
+    .eq('id', beneficiaryId)
+    .maybeSingle<{ wallet_address: string | null }>();
+  if (error || !data?.wallet_address) throw new Error('Could not confirm the saved beneficiary wallet.');
+  return data.wallet_address;
+}
 
 export async function fetchUserVaultBundle(userId: string): Promise<UserVaultBundle> {
   const client = getClient();
@@ -413,7 +455,20 @@ export async function fetchUserVaultBundle(userId: string): Promise<UserVaultBun
       .order('created_at', { ascending: false }),
   ]);
 
-  if (assetsRes.error) throw new Error(assetsRes.error.message);
+  let assetRows: AssetRow[];
+  if (assetsRes.error && isMissingBeneficiaryLabelError(assetsRes.error)) {
+    const fallbackAssets = await client
+      .from('assets')
+      .select(ASSET_COLUMNS_BASE)
+      .eq('vault_id', vaultData.id)
+      .eq('owner_id', userId)
+      .order('updated_at', { ascending: false });
+    if (fallbackAssets.error) throw new Error(fallbackAssets.error.message);
+    assetRows = (fallbackAssets.data ?? []) as AssetRow[];
+  } else {
+    if (assetsRes.error) throw new Error(assetsRes.error.message);
+    assetRows = (assetsRes.data ?? []) as AssetRow[];
+  }
   if (beneficiaryRes.error) throw new Error(beneficiaryRes.error.message);
   if (checkInsRes.error) throw new Error(checkInsRes.error.message);
   if (eventsRes.error) throw new Error(eventsRes.error.message);
@@ -421,6 +476,31 @@ export async function fetchUserVaultBundle(userId: string): Promise<UserVaultBun
   const checkInRows = (checkInsRes.data ?? []) as CheckInRow[];
   const resolvedLastCheckIn =
     vaultData.last_checkin_at || checkInRows[0]?.checked_in_at || checkInRows[0]?.created_at || null;
+
+  let releaseHashes = new Map<string, string>();
+  if (beneficiaryRes.data?.wallet_address) {
+    try {
+      const reg = await readRegistrationState(
+        client,
+        {
+          ownerId: userId,
+          vaultId: vaultData.id,
+          beneficiaryId: beneficiaryRes.data.id,
+          beneficiaryWallet: beneficiaryRes.data.wallet_address,
+        },
+        AbortSignal.timeout(10_000)
+      );
+      if (reg?.enrollment_generation) {
+        releaseHashes = await fetchActiveReleaseAssetHashes(
+          client,
+          { ownerId: userId, vaultId: vaultData.id, enrollmentGeneration: reg.enrollment_generation },
+          AbortSignal.timeout(10_000)
+        );
+      }
+    } catch {
+      // Older schemas or transient release-table lookup errors leave assets safely in Key pending.
+    }
+  }
 
   return {
     vaultId: vaultData.id,
@@ -433,7 +513,19 @@ export async function fetchUserVaultBundle(userId: string): Promise<UserVaultBun
     graceDays: toGracePeriod(vaultData.grace_period_days),
     lastCheckInAt: resolvedLastCheckIn,
     checklistDismissed: Boolean(vaultData.checklist_dismissed),
-    assets: ((assetsRes.data ?? []) as AssetRow[]).map(mapAssetRow),
+    assets: assetRows.map((row) => {
+      const mapped = mapAssetRow(row);
+      const releaseEnvelopeHash = releaseHashes.get(row.id.toLowerCase());
+      const releaseSynced = Boolean(
+        releaseEnvelopeHash &&
+        mapped.encryptionVersion === 1 &&
+        mapped.sharedWithMeera &&
+        !mapped.isDraft
+      );
+      return releaseSynced
+        ? { ...mapped, releaseSynced: true, releaseEnvelopeHash }
+        : mapped;
+    }),
     beneficiary: beneficiaryRes.data ? mapBeneficiaryRow(beneficiaryRes.data) : null,
     checkInHistory: mapCheckInRows(checkInRows),
     events: ((eventsRes.data ?? []) as ActivityEventRow[]).map(mapActivityEventRow),
@@ -546,6 +638,7 @@ export interface EncryptedInsert extends AssetEncryptionColumns {
   category: AssetCategory;
   is_draft: boolean;
   recovery_status: 'draft' | 'secured';
+  beneficiary_label?: string | null;
 }
 
 export class AssetConflict extends Error {}
@@ -559,6 +652,7 @@ export async function createEncryptedAsset(
       (row.storage_status === 'encrypted_ipfs' && !isFileCid(row.ipfs_cid))) {
     throw new Error('Invalid encrypted asset.');
   }
+  const selectColumns = row.beneficiary_label !== undefined ? ASSET_COLUMNS : ASSET_COLUMNS_BASE;
   const client = getClient();
   const timeout = () => AbortSignal.any([signal, AbortSignal.timeout(20_000)]);
   function confirmed(saved: AssetRow) {
@@ -574,7 +668,7 @@ export async function createEncryptedAsset(
   }
   async function reconcile() {
     checkSession();
-    const { data, error } = await client.from('assets').select(ASSET_COLUMNS)
+    const { data, error } = await client.from('assets').select(selectColumns)
       .eq('id', row.id).eq('owner_id', row.owner_id).eq('vault_id', row.vault_id)
       .abortSignal(timeout()).maybeSingle<AssetRow>();
     if (error) throw new Error('Could not verify asset.');
@@ -585,7 +679,7 @@ export async function createEncryptedAsset(
     if (existing) return existing;
   }
   checkSession();
-  const { data, error } = await client.from('assets').insert(row).select(ASSET_COLUMNS)
+  const { data, error } = await client.from('assets').insert(row).select(selectColumns)
     .abortSignal(timeout()).single<AssetRow>();
   if (!error && data) return confirmed(data);
 
@@ -609,13 +703,23 @@ export async function updateAssetRecord(
   if (patch.category !== undefined) payload.category = patch.category;
   if (patch.description !== undefined) payload.description = patch.description;
   if (patch.note !== undefined) payload.note = patch.note;
-  if (patch.sharedWithMeera !== undefined) payload.share_with_beneficiary = patch.sharedWithMeera;
+  if (patch.sharedWithMeera !== undefined) {
+    payload.share_with_beneficiary = patch.sharedWithMeera;
+    if (!patch.sharedWithMeera) {
+      payload.beneficiary_label = null;
+    }
+  }
+  if (patch.beneficiaryLabel !== undefined && patch.sharedWithMeera !== false) {
+    const trimmed = patch.beneficiaryLabel.trim();
+    payload.beneficiary_label = trimmed ? trimmed : null;
+  }
   if (patch.isDraft !== undefined) payload.is_draft = patch.isDraft;
   if ('file' in patch) {
     payload.file_name = patch.file?.name ?? null;
     payload.file_size_label = patch.file?.size ?? null;
   }
 
+  const selectColumns = payload.beneficiary_label !== undefined ? ASSET_COLUMNS : ASSET_COLUMNS_BASE;
   const { data, error } = await client
     .from('assets')
     .update(payload)
@@ -623,7 +727,7 @@ export async function updateAssetRecord(
     .eq('owner_id', ownerId)
     .is('encryption_version', null)
     .is('encrypted_metadata', null)
-    .select(ASSET_COLUMNS)
+    .select(selectColumns)
     .single<AssetRow>();
 
   if (error || !data) {

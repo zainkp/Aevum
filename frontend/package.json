@@ -11,7 +11,7 @@
     "test:session": "node --test test/encryptionSession.test.mjs test/vaultService.test.mjs",
     "test:ipfs": "node --test test/ipfsService.test.mjs",
     "test:assets": "node --test test/assetCreation.test.mjs",
-    "test:browser": "node --test browser/assetCreation.test.mjs",
+    "test:browser": "node --test --test-concurrency=1 browser/*.test.mjs",
     "preview": "vite preview"
   },
   "dependencies": {

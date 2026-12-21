@@ -1,5 +1,11 @@
 {
   "name": "aevum-backend",
   "version": "0.1.0",
-  "private": true
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "keygen": "node src/keygen.ts",
+    "start": "node src/server.ts",
+    "test": "node --test test/*.test.mjs"
+  }
 }

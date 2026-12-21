@@ -97,12 +97,11 @@ export async function encryptAsset(
   return asset;
 }
 
-/** Authenticate the intended asset before granting access to its key. */
-export async function rewrapForBeneficiary(
+/** Authenticate an owner-held encrypted asset before wrapping or sealing its DEK. */
+export async function verifyOwnerAssetAuthentication(
   kek: CryptoKey,
   context: AssetContext,
-  { envelope: value, metadata, file }: EncryptedAsset,
-  publicKey: CryptoKey
+  { envelope: value, metadata, file }: Pick<EncryptedAsset, 'envelope' | 'metadata' | 'file'>
 ): Promise<DekEnvelope> {
   const ids = stableContext(context);
   const envelope = parseDekEnvelope(value);
@@ -113,6 +112,17 @@ export async function rewrapForBeneficiary(
     ? await decryptPayload(dek, ids, 'metadata', metadata)
     : await decryptPayload(dek, ids, 'file', file);
   proof.fill(0);
+  return envelope;
+}
+
+/** Authenticate the intended asset before granting access to its key. */
+export async function rewrapForBeneficiary(
+  kek: CryptoKey,
+  context: AssetContext,
+  asset: EncryptedAsset,
+  publicKey: CryptoKey
+): Promise<DekEnvelope> {
+  const envelope = await verifyOwnerAssetAuthentication(kek, context, asset);
   return addBeneficiaryWrapping(kek, envelope, publicKey);
 }
 

@@ -65,7 +65,7 @@ function buildUserProfile(user: User | null): AuthenticatedUserProfile | null {
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [session, setSession] = useState<Session | null>(null);
-  const [user, setUser] = useState<User | null>(null);
+  const user = session?.user ?? null;
   const [loading, setLoading] = useState<boolean>(isSupabaseConfigured);
   const [isPasswordRecovery, setIsPasswordRecovery] = useState(false);
 
@@ -77,27 +77,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
     let isMounted = true;
 
-    supabase.auth
-      .getSession()
-      .then(({ data, error }) => {
-        if (!isMounted) return;
-        if (!error) {
-          setSession(data.session ?? null);
-          setUser(data.session?.user ?? null);
-        }
-        setLoading(false);
-      })
-      .catch(() => {
-        if (!isMounted) return;
-        setLoading(false);
-      });
-
+    // INITIAL_SESSION and subsequent changes share one source of truth.
     const {
       data: { subscription },
     } = supabase.auth.onAuthStateChange((event, nextSession) => {
       if (!isMounted) return;
       setSession(nextSession ?? null);
-      setUser(nextSession?.user ?? null);
 
       if (event === 'PASSWORD_RECOVERY') {
         setIsPasswordRecovery(true);

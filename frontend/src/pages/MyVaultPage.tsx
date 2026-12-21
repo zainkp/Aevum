@@ -10,7 +10,9 @@ import {
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { AppShell } from '../components/AppShell';
+import { AssetDownloadAction } from '../components/AssetDownloadAction';
 import { EmptyDialIllustration } from '../components/DialMark';
+import { SharedKeySyncAction } from '../components/SharedKeySyncAction';
 import { StatusPill } from '../components/StatusPill';
 import { VaultEncryptionControls } from '../components/VaultEncryptionControls';
 import { ASSET_CATEGORIES, ASSET_CATEGORY_MAP } from '../config/assetCategories';
@@ -31,6 +33,8 @@ export function MyVaultPage() {
   const { state } = useLocation();
   const [notice, setNotice] = useState(state?.completed ? state.activitySaved === false
     ? 'Completed · Encrypted asset saved. Activity could not be recorded.'
+    : state.releaseSynced === false
+    ? 'Completed · Encrypted asset saved. Key pending — retry synchronization below.'
     : 'Completed · Encrypted asset saved.' : '');
   useEffect(() => {
     if (!notice) return;
@@ -184,6 +188,7 @@ export function MyVaultPage() {
 
         {notice && <p role="status" className="font-body text-label text-ink-secondary">{notice}</p>}
         <VaultEncryptionControls />
+        <SharedKeySyncAction />
 
         {/* Category Tabs + Search Field */}
         <section
@@ -360,7 +365,9 @@ export function MyVaultPage() {
                 {selectedAsset.encryptionVersion !== null ? (
                   <p className="font-body text-label text-ink-secondary">
                     {sharingPending(selectedAsset)
-                      ? 'Only you can decrypt this asset. Beneficiary sharing is pending key enrollment.'
+                      ? 'Only you can decrypt this asset. Beneficiary sharing is pending key synchronization.'
+                      : selectedAsset.releaseSynced
+                      ? 'Beneficiary recovery key is sealed for conditional release. Only a finalized on-chain recovery can unlock it.'
                       : selectedAsset.encrypted?.envelope.beneficiary
                       ? 'Beneficiary key wrapping is present. Recovery is unavailable.'
                       : 'Only you can decrypt this asset.'} Read only.
@@ -383,8 +390,16 @@ export function MyVaultPage() {
                     Updated {selectedAsset.updated}
                   </span>
                 </div>
+                {selectedAsset.sharedWithMeera && selectedAsset.beneficiaryLabel && (
+                  <p className="font-body text-caption text-ink-secondary">
+                    Beneficiary display label: <span className="text-ink">{selectedAsset.beneficiaryLabel}</span>
+                  </p>
+                )}
               </div>
 
+              {selectedAsset.encryptionVersion === 1 && selectedAsset.storage === 'encrypted_ipfs' && (
+                <AssetDownloadAction key={selectedAsset.id} assetId={selectedAsset.id} />
+              )}
               {selectedAsset.encryptionVersion === null && <footer className="pt-4 border-t border-border flex items-center justify-between gap-3">
                 <button
                   type="button"

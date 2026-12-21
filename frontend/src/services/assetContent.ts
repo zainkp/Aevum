@@ -1,5 +1,6 @@
-import { decryptMetadata, unwrapOwnerDek } from '../crypto/index.ts';
+import { decryptMetadata, unwrapOwnerDek, type JsonValue } from '../crypto/index.ts';
 import { fields } from '../crypto/validation.ts';
+import { MAX_FILE_BYTES } from '../persistence/cryptoPersistence.ts';
 import type { AssetCategory, VaultAsset } from '../types/aevum.ts';
 
 export interface NewAsset {
@@ -8,6 +9,7 @@ export interface NewAsset {
   note: string;
   category: AssetCategory;
   shareWithBeneficiary: boolean;
+  beneficiaryLabel?: string;
   isDraft: boolean;
   mode: 'upload' | 'instruction';
   file?: File;
@@ -25,14 +27,18 @@ const formats = new Map([
   ['png', 'image/png'], ['txt', 'text/plain'],
 ]);
 
+export function fileExtension(name: string, mimeType: string) {
+  const extension = /\.([a-z]+)$/i.exec(name)?.[1];
+  return extension && formats.get(extension.toLowerCase()) === mimeType ? extension : undefined;
+}
+
 export function fileError(file?: File): string | null {
   if (!(file instanceof File)) return 'Choose a file or switch to an instruction.';
-  const extension = /\.([a-z]+)$/i.exec(file.name)?.[1].toLowerCase();
-  if (!extension || formats.get(extension) !== file.type) {
+  if (!fileExtension(file.name, file.type)) {
     return 'Choose a PDF, JPG, JPEG, PNG or TXT file with a matching file type.';
   }
   if (file.size < 1) return 'Choose a file that is not empty.';
-  if (file.size > 10 * 1024 * 1024) return 'Choose a file no larger than 10 MiB.';
+  if (file.size > MAX_FILE_BYTES) return 'Choose a file no larger than 10 MiB.';
   return null;
 }
 
@@ -51,25 +57,29 @@ export function assetMetadata({ title, description, note, file }: NewAsset) {
   };
 }
 
+export function readAssetMetadata(value: JsonValue, storage: VaultAsset['storage']) {
+  const { title, description, note, file } = fields(value, 'title', 'description', 'note', 'file');
+  if (typeof title !== 'string' || !title.trim() || typeof description !== 'string' ||
+      typeof note !== 'string' || (file === null) !== (storage === 'metadata_only')) {
+    throw new Error('Invalid metadata.');
+  }
+  let attachment;
+  if (file !== null) {
+    const { name, mimeType, size } = fields(file, 'name', 'mimeType', 'size');
+    if (typeof name !== 'string' || typeof mimeType !== 'string' || typeof size !== 'string') {
+      throw new Error('Invalid attachment.');
+    }
+    attachment = { name, mimeType, size };
+  }
+  return { title, description, note, file: attachment };
+}
+
 export async function restoreAssetMetadata(key: CryptoKey, vaultId: string, asset: VaultAsset): Promise<VaultAsset> {
   if (asset.encryptionVersion === null || !asset.encrypted?.metadata) return asset;
   try {
     const dek = await unwrapOwnerDek(key, asset.encrypted.envelope);
     const value = await decryptMetadata(dek, { vaultId, assetId: asset.id }, asset.encrypted.metadata);
-    const { title, description, note, file } = fields(value, 'title', 'description', 'note', 'file');
-    if (typeof title !== 'string' || !title.trim() || typeof description !== 'string' ||
-        typeof note !== 'string' || (file === null) !== (asset.storage === 'metadata_only')) {
-      throw new Error('Invalid metadata.');
-    }
-    let attachment;
-    if (file !== null) {
-      const { name, mimeType, size } = fields(file, 'name', 'mimeType', 'size');
-      if (typeof name !== 'string' || typeof mimeType !== 'string' || typeof size !== 'string') {
-        throw new Error('Invalid attachment.');
-      }
-      attachment = { name, mimeType, size };
-    }
-    return { ...asset, title, description, note, file: attachment, metadataState: 'unlocked' };
+    return { ...asset, ...readAssetMetadata(value, asset.storage), metadataState: 'unlocked' };
   } catch {
     return { ...asset, title: 'Encrypted asset', description: '', note: '', file: undefined, metadataState: 'invalid' };
   }
@@ -83,5 +93,6 @@ export function storageLabel(asset: VaultAsset) {
 }
 
 export function sharingPending(asset: VaultAsset) {
-  return asset.encryptionVersion !== null && asset.sharedWithMeera && !asset.encrypted?.envelope.beneficiary;
+  return asset.encryptionVersion !== null && asset.sharedWithMeera &&
+    !asset.encrypted?.envelope.beneficiary && !asset.releaseSynced;
 }

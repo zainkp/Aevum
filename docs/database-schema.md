@@ -88,6 +88,11 @@ consistency. Wallet ownership and recipient identity require separate verificati
 When all three new beneficiary fields are null, a pre-existing public key alone
 does not count as a v1 registration.
 
+Phase 5.5B requires the separate [registration proposal](../supabase/proposals/phase_5_5b_beneficiary_registration.sql).
+It adds a beneficiary enrollment generation and signed JSONB registration
+receipt. See [beneficiary enrollment](beneficiary-enrollment.md) for the
+wallet-change rules, verifiers and rollout requirements.
+
 Passphrases, KEKs, plaintext DEKs, private keys and recovery kits are excluded
 from these column projections.
 

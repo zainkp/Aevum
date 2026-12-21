@@ -3,7 +3,8 @@
 Phase 4.1 authorizes a file transfer. Phase 4.2 encrypts new assets on the
 owner's device, uploads file ciphertext to public IPFS and stores the encrypted
 record in Supabase. Public IPFS content can outlive a pin. Instructions stay
-in Supabase. File download, encrypted editing and deletion remain unavailable.
+in Supabase. Phase 5.4 lets the owner retrieve and authenticate encrypted IPFS
+files in My Vault. Encrypted editing and deletion remain unavailable.
 
 ## Request and trust boundaries
 
@@ -93,7 +94,7 @@ the [Supabase secrets guide](https://supabase.com/docs/guides/functions/secrets)
 Supabase supplies `SUPABASE_URL` and the default key in
 `SUPABASE_PUBLISHABLE_KEYS`. Older environments can supply `SUPABASE_ANON_KEY`
 when the key map is absent. No service-role client is used. Keep the existing
-frontend settings unchanged. Never put a Pinata credential in Vite, scripts,
+frontend Supabase settings unchanged. Never put a Pinata credential in Vite, scripts,
 shell arguments, test fixtures or repository files.
 
 The function answers allowed POST preflights without a session, using the
@@ -220,7 +221,7 @@ response must contain a supported IPFS CID and matching byte count in `data`.
 The service rejects a non-public network or multiple files when reported.
 The [response example](https://docs.pinata.cloud/api-reference/endpoint/upload-a-file)
 omits the network field. A valid CID does not independently establish content
-integrity. Authenticated file retrieval belongs to Phase 5.4.
+integrity. Phase 5.4 authenticates downloaded ciphertext with AES-GCM.
 
 Only the [v1 adapter](../frontend/src/persistence/cryptoPersistence.ts) produces
 the encrypted columns. New drafts use `is_draft = true` and
@@ -274,3 +275,52 @@ and can leave public ciphertext pinned.
    opaque file 16 bytes larger. Never copy credentials or signed URLs.
 6. Save a separate instruction as a draft. Confirm draft status, encrypted
    metadata, null file columns and no new Pinata file.
+
+## Phase 5.4 owner downloads
+
+Set `VITE_PINATA_GATEWAY` in the frontend environment to a public, CORS-enabled
+Pinata gateway HTTPS origin, for example `https://example-gateway.mypinata.cloud`.
+Use the origin alone. The gateway must allow the app's origin and deliver
+the binary ciphertext directly without HTTP redirects or credentials.
+Restart Vite after changing the setting.
+
+1. My Vault uses the active authenticated owner and persisted vault UUID to
+   read the selected asset by its permanent UUID under RLS. The client checks
+   all three returned identifiers and validates the v1 encrypted record.
+2. The unlocked encryption session unwraps the owner DEK and authenticates the
+   metadata locally using the existing metadata AAD. The browser validates
+   the filename and matching PDF, JPEG, PNG or TXT MIME type.
+3. The browser sends a credential-free GET to the configured gateway at
+   `/ipfs/<validated-cid>`, with no referrer and redirects disabled. The
+   request has a 30-second deadline spanning the response body. The stream
+   must contain exactly the original byte count plus the 16-byte GCM tag,
+   with a maximum of 10,485,776 bytes even without `Content-Length`.
+4. The browser authenticates the file with its persisted IV and existing
+   file AAD using the vault and asset UUIDs. Only verified plaintext becomes
+   a Blob. The download uses a sanitized filename and a transient object URL
+   that is revoked after dispatch. The app does not store or preview the file.
+5. Lock, logout, account/vault changes and session expiry invalidate the
+   operation. Web Crypto work already underway can finish, but session checks
+   prevent stale output from reaching the browser download. An already
+   dispatched browser download is controlled by the browser.
+
+The gateway sees the requested CID and ordinary network information such as
+the requester IP address. Retrieval depends on the gateway and public IPFS
+availability. Owner download works while beneficiary key enrollment is pending.
+Instructions and legacy metadata rows do not have a download action.
+
+### Read-only live verification
+
+1. Configure the staging gateway and start the frontend. Sign in to the owner
+   test account and select the existing synthetic TXT asset in My Vault.
+2. Check **Unlock to download** while locked. Unlock and select **Download file**.
+   Verify the saved filename and compare the downloaded bytes with the original.
+   From PowerShell, use `Get-FileHash -Algorithm SHA256 -LiteralPath <path>` on
+   each file and compare the hashes.
+3. In DevTools Network, verify the gateway GET returns 36 ciphertext bytes
+   for the existing 20-byte fixture. Confirm the request has no Authorization,
+   Cookie or Referer header. Confirm the download workflow makes no asset or
+   activity writes.
+4. Throttle the request and lock during **Retrieving file**. Verify cancellation,
+   no new download and a successful retry after unlock. Verify an instruction
+   and any legacy metadata-only asset have no download action.

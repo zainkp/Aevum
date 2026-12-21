@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { readFile } from 'node:fs/promises';
 import { chromium } from 'playwright';
 import { createServer } from 'vite';
 
@@ -17,6 +18,7 @@ test('encrypted creation in a browser with isolated network boundaries', { timeo
     define: {
       'import.meta.env.VITE_SUPABASE_URL': JSON.stringify('https://synthetic.invalid'),
       'import.meta.env.VITE_SUPABASE_ANON_KEY': JSON.stringify('sb_publishable_synthetic'),
+      'import.meta.env.VITE_PINATA_GATEWAY': JSON.stringify('https://gateway.synthetic.invalid'),
     },
     server: { host: '127.0.0.1', port: 5273, hmr: false, watch: null },
   });
@@ -39,6 +41,9 @@ test('encrypted creation in a browser with isolated network boundaries', { timeo
   const rows = [];
   const events = [];
   const uploads = [];
+  const downloads = [];
+  let gatewayResponse;
+  let gatewayStatus = 200;
   let rejectInsert = true;
   let grant;
   let fileSize;
@@ -60,6 +65,17 @@ test('encrypted creation in a browser with isolated network boundaries', { timeo
       started.resolve();
       await transfer.promise;
       return respond({ data: { cid, size: fileSize, network: 'public' } });
+    }
+    if (url.hostname === 'gateway.synthetic.invalid') {
+      downloads.push({ method: request.method(), path: url.pathname, headers: request.headers() });
+      await gatewayResponse?.();
+      if (gatewayStatus !== 200) {
+        return route.fulfill({ status: gatewayStatus, headers: { 'access-control-allow-origin': base } });
+      }
+      const upload = uploads[0];
+      const form = await new Response(upload.data, { headers: { 'content-type': upload.headers['content-type'] } }).formData();
+      return route.fulfill({ status: 200, body: Buffer.from(await form.get('file').arrayBuffer()),
+        headers: { 'access-control-allow-origin': base } }).catch(() => {});
     }
     if (url.hostname !== 'synthetic.invalid') return route.abort();
     if (url.pathname === '/auth/v1/token') {
@@ -88,7 +104,9 @@ test('encrypted creation in a browser with isolated network boundaries', { timeo
         rows.unshift(saved);
         return respond(saved);
       }
-      return respond(rows.filter(row => !url.searchParams.has('id') || 'eq.' + row.id === url.searchParams.get('id')));
+      const matches = rows.filter(row => ['id', 'owner_id', 'vault_id'].every(key =>
+        !url.searchParams.has(key) || 'eq.' + row[key] === url.searchParams.get(key)));
+      return respond(request.headers().accept?.includes('object') ? matches[0] : matches);
     }
     if (table === 'activity_events') {
       if (request.method() === 'POST') {
@@ -182,11 +200,55 @@ test('encrypted creation in a browser with isolated network boundaries', { timeo
     assert.equal(await page.getByRole('button', { name: 'Delete' }).count(), 0);
     await click('Lock vault');
     await see('Unlock your vault to view encrypted details');
+    await page.getByRole('button', { name: 'Unlock to download', exact: true }).waitFor();
     assert.doesNotMatch(await page.locator('body').innerText(), /Synthetic file title|dropped.txt|Synthetic private description/);
     await page.reload();
     await see('Unlock your vault to view encrypted details');
-    await unlock();
+    await click('Unlock to download');
+    await page.locator('#vault-phrase').fill(phrase);
+    await page.locator('dialog button[type=submit]').click();
     await see('Synthetic file title');
+  });
+
+  await t.test('owner download restores the original file after cancelling a locked retrieval', async () => {
+    const started = Promise.withResolvers();
+    const transfer = Promise.withResolvers();
+    gatewayResponse = () => {
+      started.resolve();
+      return transfer.promise;
+    };
+    const unexpected = [];
+    const track = download => unexpected.push(download);
+    page.on('download', track);
+    await click('Download file');
+    await started.promise;
+    assert.ok(await page.getByRole('button', { name: 'Retrieving file', exact: true }).isDisabled());
+    const cancelled = page.waitForEvent('requestfailed', request => request.url().includes('gateway.synthetic.invalid'));
+    await click('Lock vault');
+    await cancelled;
+    transfer.resolve();
+    await page.getByRole('button', { name: 'Unlock to download', exact: true }).waitFor();
+    assert.equal(unexpected.length, 0);
+    page.off('download', track);
+    gatewayResponse = undefined;
+    await unlock();
+    gatewayStatus = 503;
+    await click('Download file');
+    await page.getByRole('alert').filter({ hasText: 'unavailable from the IPFS gateway' }).waitFor();
+    gatewayStatus = 200;
+    const available = page.waitForEvent('download');
+    await click('Download file');
+    const download = await available;
+    assert.equal(download.suggestedFilename(), 'dropped.txt');
+    assert.deepEqual(await readFile(await download.path()), Buffer.from('Synthetic file contents'));
+    assert.equal(downloads.length, 3);
+    for (const request of downloads) {
+      assert.equal(request.method, 'GET');
+      assert.equal(request.path, '/ipfs/' + cid);
+      for (const name of ['authorization', 'apikey', 'cookie', 'referer']) assert.ok(!request.headers[name]);
+    }
+    assert.equal(rows.length, 1);
+    assert.equal(events.length, 1);
   });
 
   await t.test('mobile instruction draft, no upload and generic activity', async () => {
@@ -200,6 +262,7 @@ test('encrypted creation in a browser with isolated network boundaries', { timeo
     await see('Draft example');
     await see('Synthetic draft instructions');
     await see('Draft · Encrypted instruction');
+    assert.equal(await page.getByRole('button', { name: 'Download file', exact: true }).count(), 0);
     assert.equal(uploads.length, 1);
     assert.equal(rows[0].storage_status, 'metadata_only');
     assert.ok(rows[0].is_draft);
@@ -255,6 +318,17 @@ test('encrypted creation in a browser with isolated network boundaries', { timeo
     assert.equal(await page.locator('#asset-title').inputValue(), '');
     assert.equal(rows.length, 2);
     assert.equal(events.length, 5);
+  });
+
+  await t.test('legacy file labels do not expose a download action', async () => {
+    rows.unshift({
+      id: crypto.randomUUID(), vault_id: vault.id, owner_id: owner, title: 'Legacy attachment',
+      file_name: 'legacy.txt', file_size_label: '20 B', encryption_version: null, encrypted_metadata: null,
+      updated_at: new Date().toISOString(),
+    });
+    await page.goto('/vault');
+    await see('legacy.txt');
+    assert.equal(await page.getByRole('button', { name: /download/i }).count(), 0);
   });
   assert.deepEqual(errors, []);
 });

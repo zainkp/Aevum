@@ -1,27 +1,3 @@
-export function OpenDialMark({ size = 24 }: { size?: number }) {
-  return (
-    <svg
-      width={size}
-      height={size}
-      viewBox="0 0 28 28"
-      fill="none"
-      xmlns="http://www.w3.org/2000/svg"
-      aria-hidden="true"
-    >
-      <path
-        d="M 6.93 21.07 A 10 10 0 1 1 21.07 21.07"
-        stroke="#172036"
-        strokeWidth="1.75"
-        strokeLinecap="round"
-      />
-      <line x1="14" y1="2" x2="14" y2="4.5" stroke="#5F7F67" strokeWidth="1.5" strokeLinecap="round" />
-      <line x1="26" y1="14" x2="23.5" y2="14" stroke="#8A90A0" strokeWidth="1.25" strokeLinecap="round" />
-      <line x1="2" y1="14" x2="4.5" y2="14" stroke="#8A90A0" strokeWidth="1.25" strokeLinecap="round" />
-      <circle cx="14" cy="14" r="2" fill="#5F7F67" />
-    </svg>
-  );
-}
-
 export function EmptyDialIllustration() {
   const size = 120;
   const center = size / 2;

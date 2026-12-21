@@ -1,17 +1,9 @@
-import { BrowserProvider, ethers, type Eip1193Provider } from 'ethers';
+import { BrowserProvider, ethers } from 'ethers';
 import { supabase, SUPABASE_CONFIG_ERROR_MESSAGE } from '../lib/supabase';
+import { getInjectedProvider } from './injectedWallet';
 
-export interface InjectedEthereumProvider extends Eip1193Provider {
-  isMetaMask?: boolean;
-  on?: (event: string, listener: (...args: unknown[]) => void) => void;
-  removeListener?: (event: string, listener: (...args: unknown[]) => void) => void;
-}
-
-declare global {
-  interface Window {
-    ethereum?: InjectedEthereumProvider;
-  }
-}
+export { getInjectedProvider } from './injectedWallet';
+export type { InjectedEthereumProvider } from './injectedWallet';
 
 export interface WalletConnectionResult {
   address: string;
@@ -35,13 +27,6 @@ function getSupabaseClient() {
     throw new Error(SUPABASE_CONFIG_ERROR_MESSAGE);
   }
   return supabase;
-}
-
-export function getInjectedProvider(): InjectedEthereumProvider | null {
-  if (typeof window === 'undefined' || !window.ethereum) {
-    return null;
-  }
-  return window.ethereum;
 }
 
 export function isInjectedWalletAvailable(): boolean {

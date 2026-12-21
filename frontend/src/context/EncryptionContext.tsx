@@ -5,13 +5,26 @@ import { VaultPassphraseDialog } from '../components/VaultPassphraseDialog';
 import { restoreAssetMetadata } from '../services/assetContent';
 import type { VaultAsset } from '../types/aevum';
 import { createAssetWriter } from './assetCreation';
+import { createAssetDownloader } from './assetDownload';
+import { createReleaseSyncCoordinator } from './releaseSync';
+import { supabase } from '../lib/supabase';
+import { enrollmentWalletSigner } from '../services/enrollmentWallet';
+import { getInjectedProvider } from '../services/injectedWallet';
+import { releaseServiceOrigin } from '../services/releaseService';
 import { initializeVaultEncryption, readVaultEncryption } from '../services/vaultService';
 import { useAuth } from './AuthContext';
 import { createEncryptionSession, type EncryptionSnapshot } from './encryptionSession';
 import { useVault } from './VaultContext';
+import { useOptionalWallet } from './WalletContext';
 
 interface EncryptionContextValue extends EncryptionSnapshot {
   assetWriter: ReturnType<typeof createAssetWriter> | null;
+  downloadAsset: ReturnType<typeof createAssetDownloader> | null;
+  syncPendingSharedAssets: ((cancellation: AbortSignal) => Promise<{
+    syncedIds: string[];
+    failed: { assetId: string; message: string }[];
+  }>) | null;
+  releaseServiceConfigured: boolean;
   visibleAssets: VaultAsset[];
   requestPassphrase: () => void;
   lockVault: () => void;
@@ -24,7 +37,12 @@ export function EncryptionProvider({ children }: { children: ReactNode }) {
   const { user } = useAuth();
   const {
     vaultId, vaultIdentityReady, resolveOrCreateVaultId, retryVaultLookup, loading, error, assets, confirmAsset,
+    beneficiary, onChainVaultId, onChainChainId, contractAddress, markAssetReleaseSynced,
   } = useVault();
+  const wallet = useOptionalWallet();
+  const connectedAddress = wallet?.address ?? null;
+  const savedAddress = wallet?.savedAddress ?? null;
+  const activeChainId = wallet?.chainId ?? null;
   const owner = vaultIdentityReady ? user?.id ?? null : null;
   const [open, setOpen] = useState(false);
   const [visible, setVisible] = useState<{
@@ -45,9 +63,51 @@ export function EncryptionProvider({ children }: { children: ReactNode }) {
   }
   const session = sessionRef.current;
   const unlocked = snapshot.status === 'unlocked';
+  const releaseBaseUrl = releaseServiceOrigin();
+  const ownerWallet = savedAddress && connectedAddress &&
+    savedAddress.toLowerCase() === connectedAddress.toLowerCase() ? savedAddress : null;
+  const releaseSync = useMemo(() => {
+    if (
+      !unlocked || !owner || !vaultId || !releaseBaseUrl || !ownerWallet ||
+      !onChainVaultId || !onChainChainId || !contractAddress ||
+      activeChainId !== onChainChainId || !beneficiary?.id || !beneficiary?.walletAddress
+    ) {
+      return null;
+    }
+    return createReleaseSyncCoordinator({
+      session,
+      client: supabase,
+      releaseBaseUrl,
+      scope: {
+        ownerId: owner,
+        vaultId,
+        onChainVaultId,
+        chainId: onChainChainId,
+        contractAddress,
+        beneficiaryId: beneficiary.id,
+        beneficiaryWallet: beneficiary.walletAddress,
+        ownerWallet,
+      },
+      getProvider: getInjectedProvider,
+      signWithWallet: enrollmentWalletSigner,
+      onAssetSynced: (assetId, envelopeHash) => markAssetReleaseSynced(owner, vaultId, assetId, envelopeHash),
+    });
+  }, [
+    unlocked, owner, vaultId, releaseBaseUrl, ownerWallet, onChainVaultId, onChainChainId,
+    contractAddress, activeChainId, beneficiary?.id, beneficiary?.walletAddress, session, markAssetReleaseSynced,
+  ]);
+  useEffect(() => () => releaseSync?.clearPending(), [releaseSync]);
+
   const assetWriter = useMemo(() => unlocked && owner && vaultId
-    ? createAssetWriter(session, owner, vaultId, confirmAsset)
-    : null, [session, owner, vaultId, unlocked, confirmAsset]);
+    ? createAssetWriter(session, owner, vaultId, confirmAsset, releaseSync?.syncAssetWithKey)
+    : null, [session, owner, vaultId, unlocked, confirmAsset, releaseSync]);
+  const downloadAsset = useMemo(() => owner && vaultId
+    ? createAssetDownloader(session, owner, vaultId)
+    : null, [session, owner, vaultId]);
+  const syncPendingSharedAssets = useMemo(
+    () => releaseSync ? (cancellation: AbortSignal) => releaseSync.syncPendingAssets(assets, cancellation) : null,
+    [releaseSync, assets]
+  );
 
   useEffect(() => {
     if (!unlocked || !owner || !vaultId) return;
@@ -72,6 +132,14 @@ export function EncryptionProvider({ children }: { children: ReactNode }) {
   useLayoutEffect(() => {
     void session.setIdentity(owner, owner ? vaultId : null);
   }, [session, owner, vaultId]);
+  useLayoutEffect(() => {
+    if (!owner || !supabase) return;
+    // Invalidate on auth notification before React commits the new identity.
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, auth) => {
+      if (auth?.user.id !== owner) session.lockVault();
+    });
+    return () => subscription.unsubscribe();
+  }, [session, owner]);
 
   useEffect(() => {
     const pageHide = () => {
@@ -105,6 +173,9 @@ export function EncryptionProvider({ children }: { children: ReactNode }) {
   return (
     <EncryptionContext.Provider value={{
       assetWriter,
+      downloadAsset,
+      syncPendingSharedAssets,
+      releaseServiceConfigured: !!releaseBaseUrl,
       visibleAssets: !owner ? [] : unlocked && visible?.owner === owner &&
         visible.vaultId === vaultId && visible.source === assets ? visible.assets : assets,
       status: lookupFailed ? 'error' : status,

@@ -1,6 +1,7 @@
 import { supabase, SUPABASE_CONFIG_ERROR_MESSAGE } from '../lib/supabase';
 import type { EncryptedFile } from '../crypto/types.ts';
 import { readBytes } from '../crypto/validation.ts';
+import { MAX_FILE_BYTES, TAG_BYTES } from '../persistence/cryptoPersistence.ts';
 import { isFileCid } from './ipfsCid.ts';
 import {
   parseSignedUpload,
@@ -10,6 +11,71 @@ import {
 } from '../../../supabase/functions/_shared/uploadContract.mts';
 
 export type { SignedUpload, SignedUploadRequest };
+
+export class RetrievalError extends Error {}
+
+function gatewayOrigin(config: string | undefined): string {
+  const url = config && /^https:\/\/[a-z0-9.:[\]-]+\/?$/i.test(config) ? URL.parse(config) : null;
+  if (!url || url.protocol !== 'https:' || !url.hostname || url.username || url.password) {
+    throw new RetrievalError('The IPFS gateway is unavailable. Check the gateway configuration.');
+  }
+  return url.origin;
+}
+
+export async function retrieveEncryptedFile(
+  cid: string, originalSize: number, signal: AbortSignal,
+  gateway = import.meta.env?.VITE_PINATA_GATEWAY,
+): Promise<Uint8Array<ArrayBuffer>> {
+  signal.throwIfAborted();
+  if (!isFileCid(cid) || !Number.isInteger(originalSize) || originalSize < 1 || originalSize > MAX_FILE_BYTES) {
+    throw new RetrievalError('The encrypted file reference is invalid.');
+  }
+  const url = gatewayOrigin(gateway) + '/ipfs/' + cid;
+  const expected = originalSize + TAG_BYTES;
+  const timeout = AbortSignal.timeout(30_000);
+  const requestSignal = AbortSignal.any([signal, timeout]);
+  const wrongLength = 'The encrypted file size does not match the vault record.';
+  try {
+    const response = await fetch(url, {
+      method: 'GET', credentials: 'omit', redirect: 'error', referrerPolicy: 'no-referrer',
+      cache: 'no-store', signal: requestSignal,
+    });
+    const reader = response.body?.getReader();
+    const cancel = () => { void reader?.cancel().catch(() => {}); };
+    requestSignal.addEventListener('abort', cancel, { once: true });
+    try {
+      requestSignal.throwIfAborted();
+      if (response.status !== 200 || response.redirected || !reader) {
+        throw new RetrievalError('The encrypted file is unavailable from the IPFS gateway. Try again.');
+      }
+      const declared = response.headers.get('content-length');
+      if (declared !== null && (!/^\d+$/.test(declared) || Number(declared) !== expected)) {
+        throw new RetrievalError(wrongLength);
+      }
+      const bytes = new Uint8Array(expected);
+      let offset = 0;
+      for (;;) {
+        const { done, value } = await reader.read();
+        requestSignal.throwIfAborted();
+        if (done) break;
+        if (value.byteLength > expected - offset) throw new RetrievalError(wrongLength);
+        bytes.set(value, offset);
+        offset += value.byteLength;
+      }
+      if (offset !== expected) throw new RetrievalError(wrongLength);
+      return bytes;
+    } finally {
+      requestSignal.removeEventListener('abort', cancel);
+      cancel();
+      reader?.releaseLock();
+    }
+  } catch (error) {
+    signal.throwIfAborted();
+    if (timeout.aborted) throw new RetrievalError('File retrieval timed out. Try again.');
+    if (error instanceof RetrievalError) throw error;
+    throw new RetrievalError('Could not retrieve the encrypted file. Check your connection and try again.');
+  }
+}
 
 function authorizationError(status?: number): Error {
   switch (status) {

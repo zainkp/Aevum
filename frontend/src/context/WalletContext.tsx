@@ -256,6 +256,10 @@ export function WalletProvider({ children }: { children: ReactNode }) {
   );
 }
 
+export function useOptionalWallet(): WalletContextValue | null {
+  return useContext(WalletContext);
+}
+
 export function useWallet(): WalletContextValue {
   const ctx = useContext(WalletContext);
   if (!ctx) {

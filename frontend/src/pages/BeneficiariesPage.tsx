@@ -15,9 +15,14 @@ import { useState, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
 import { AppShell } from '../components/AppShell';
 import { BeneficiaryDialog } from '../components/BeneficiaryDialog';
+import { BeneficiaryRegistrationAction } from '../components/BeneficiaryRegistrationAction';
+import { EnrollmentInvitationAction } from '../components/EnrollmentInvitationAction';
+import { SharedKeySyncAction } from '../components/SharedKeySyncAction';
 import { StatusPill } from '../components/StatusPill';
+import { useAuth } from '../context/AuthContext';
 import { useVault } from '../context/VaultContext';
 import { sharingPending } from '../services/assetContent';
+import { isStaleOnChainStatus } from '../services/contractService';
 import { useWallet } from '../context/WalletContext';
 import { formatShortAddress } from '../services/walletService';
 
@@ -31,23 +36,33 @@ const RELATIONSHIPS = [
 ];
 
 export function BeneficiariesPage() {
+  const { user } = useAuth();
   const {
     assets,
     beneficiary,
     invitationResent,
+    vaultId,
     onChainVaultId,
+    onChainChainId,
+    contractAddress,
+    onChainSnapshot,
+    onChainInspection,
     isOnChainBusy,
     onChainError,
+    onChainNotice,
     clearOnChainError,
+    clearOnChainNotice,
     saveBeneficiary,
     removeBeneficiary,
     resendInvitation,
     syncBeneficiaryOnChain,
+    recordBeneficiaryRegistration,
   } = useVault();
 
-  const { address: connectedAddress, savedAddress } = useWallet();
+  const { address: connectedAddress, savedAddress, chainId: activeChainId } = useWallet();
 
   const [dialogOpen, setDialogOpen] = useState(false);
+  const [registrationRevision, setRegistrationRevision] = useState(0);
 
   // Empty-state inline form fields
   const [fullName, setFullName] = useState('');
@@ -130,7 +145,7 @@ export function BeneficiariesPage() {
             <div>
               <h2 className="font-title text-section-title text-ink">Invite your beneficiary</h2>
               <p className="font-body text-body text-ink-secondary mt-1">
-                They will receive an email invitation and cannot view anything while you are active.
+                Save their contact details first. Once their wallet is designated on-chain, you can create an enrollment link.
               </p>
             </div>
 
@@ -265,7 +280,24 @@ export function BeneficiariesPage() {
   }
 
   const firstName = beneficiary.name.split(' ')[0];
-  const canSyncBeneficiary = Boolean(onChainVaultId && !beneficiary.isSyncedOnChain);
+  const isOnChainStale = Boolean(
+    onChainVaultId && isStaleOnChainStatus(onChainInspection?.status)
+  );
+  const isOnChainVerified = Boolean(
+    onChainVaultId && onChainSnapshot && onChainInspection?.status === 'verified'
+  );
+  const beneficiaryDiffersOnChain = Boolean(
+    isOnChainVerified &&
+      onChainSnapshot &&
+      beneficiary.walletAddress &&
+      onChainSnapshot.beneficiary.toLowerCase() !== beneficiary.walletAddress.toLowerCase()
+  );
+  const canSyncBeneficiary = Boolean(
+    onChainVaultId &&
+      beneficiary.walletAddress &&
+      !isOnChainStale &&
+      (!beneficiary.isSyncedOnChain || beneficiaryDiffersOnChain)
+  );
 
   return (
     <AppShell title="Beneficiaries">
@@ -354,6 +386,73 @@ export function BeneficiariesPage() {
             </div>
           </div>
 
+          {user && vaultId && onChainVaultId && onChainChainId && contractAddress && beneficiary.walletAddress && !isOnChainStale ? (
+            !isOnChainBusy && <div className="grid gap-4"
+              key={[user.id, vaultId, beneficiary.id, beneficiary.walletAddress, onChainVaultId, onChainChainId, contractAddress].join(':')}>
+              <EnrollmentInvitationAction
+                key={registrationRevision}
+                ownerId={user.id} vaultId={vaultId} beneficiaryId={beneficiary.id} beneficiaryWallet={beneficiary.walletAddress}
+                onChainVaultId={onChainVaultId} chainId={onChainChainId} contractAddress={contractAddress}
+              />
+              <BeneficiaryRegistrationAction
+                ownerId={user.id} vaultId={vaultId} beneficiaryId={beneficiary.id} beneficiaryWallet={beneficiary.walletAddress}
+                onChainVaultId={onChainVaultId} chainId={onChainChainId} contractAddress={contractAddress}
+                savedAddress={savedAddress} connectedAddress={connectedAddress} activeChainId={activeChainId}
+                onRegistered={() => {
+                  setRegistrationRevision((revision) => revision + 1);
+                  recordBeneficiaryRegistration(user.id, vaultId);
+                }}
+              />
+            </div>
+          ) : isOnChainStale ? (
+            <div
+              role="status"
+              className="p-3.5 rounded-control bg-amber-tint/40 border border-amber/40 flex flex-wrap items-center justify-between gap-3"
+            >
+              <div className="flex items-start gap-2.5 flex-1 min-w-[220px]">
+                <AlertCircle className="w-4 h-4 text-amber shrink-0 mt-0.5" strokeWidth={1.75} />
+                <div className="flex flex-col gap-0.5">
+                  <span className="font-label text-label text-ink">
+                    Owner vault was not found on-chain for this network
+                  </span>
+                  <span className="font-body text-caption text-ink-secondary text-pretty">
+                    {onChainInspection?.message ?? 'Re-register your vault in Recovery Settings before syncing or enrolling your beneficiary.'}
+                  </span>
+                </div>
+              </div>
+              <Link
+                to="/recovery"
+                className="min-h-[36px] px-3.5 py-1.5 rounded-control border border-ink bg-surface text-ink font-label text-label inline-flex items-center gap-1.5 hover:bg-sunken transition-colors duration-state-change ease-state-change focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage shrink-0"
+              >
+                <span>Open Recovery Settings</span>
+                <ArrowUpRight className="w-3.5 h-3.5" strokeWidth={1.75} />
+              </Link>
+            </div>
+          ) : (
+            <p className="pt-4 border-t border-border font-body text-caption text-ink-secondary">
+              Register your vault and designate your beneficiary’s wallet on-chain to create an enrollment link.
+            </p>
+          )}
+
+          {onChainNotice && !onChainError && (
+            <div
+              role="status"
+              className="p-3.5 rounded-control bg-sage-tint/40 border border-sage/40 flex items-start justify-between gap-3 text-sage-deep"
+            >
+              <div className="flex items-start gap-2.5">
+                <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" strokeWidth={1.75} />
+                <span className="font-label text-label">{onChainNotice}</span>
+              </div>
+              <button
+                type="button"
+                onClick={clearOnChainNotice}
+                className="font-label text-caption text-ink-secondary hover:text-ink shrink-0"
+              >
+                Dismiss
+              </button>
+            </div>
+          )}
+
           {onChainError && (
             <div
               role="alert"
@@ -381,13 +480,31 @@ export function BeneficiariesPage() {
               <StatusPill
                 tone={beneficiary.status === 'Verified' ? 'sage' : 'amber'}
                 icon={beneficiary.status === 'Verified' ? CheckCircle2 : Clock}
-                label={beneficiary.status === 'Verified' ? 'Accepted' : 'Accepted: pending'}
+                label={beneficiary.status === 'Verified' ? 'Contact accepted' : 'Contact acceptance pending'}
               />
               <ChevronRight className="w-4 h-4 text-ink-tertiary hidden sm:block" strokeWidth={1.75} />
               <StatusPill
-                tone={beneficiary.isSyncedOnChain ? 'sage' : 'sunken'}
-                icon={beneficiary.isSyncedOnChain ? CheckCircle2 : Clock}
-                label={beneficiary.isSyncedOnChain ? 'Synced on-chain' : 'Not synced on-chain'}
+                tone={
+                  isOnChainStale
+                    ? 'amber'
+                    : beneficiary.isSyncedOnChain && !beneficiaryDiffersOnChain
+                      ? 'sage'
+                      : 'sunken'
+                }
+                icon={
+                  isOnChainStale
+                    ? AlertCircle
+                    : beneficiary.isSyncedOnChain && !beneficiaryDiffersOnChain
+                      ? CheckCircle2
+                      : Clock
+                }
+                label={
+                  isOnChainStale
+                    ? 'Stale on-chain state'
+                    : beneficiary.isSyncedOnChain && !beneficiaryDiffersOnChain
+                      ? 'Synced on-chain'
+                      : 'Not synced on-chain'
+                }
               />
             </div>
 
@@ -422,10 +539,13 @@ export function BeneficiariesPage() {
             </div>
 
             {pendingCount > 0 && (
-              <p className="font-body text-label text-ink-secondary">
-                Beneficiary key enrollment is pending for {pendingCount} encrypted {pendingCount === 1 ? 'asset' : 'assets'}.
-                Only you can decrypt them.
-              </p>
+              <div className="flex flex-col gap-3">
+                <p className="font-body text-label text-ink-secondary">
+                  Beneficiary key synchronization is pending for {pendingCount} encrypted {pendingCount === 1 ? 'asset' : 'assets'}.
+                  Only you can decrypt them.
+                </p>
+                <SharedKeySyncAction />
+              </div>
             )}
             {sharedAssets.length === 0 ? (
               <p className="font-body text-body text-ink-secondary py-4">

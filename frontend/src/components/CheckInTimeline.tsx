@@ -24,7 +24,12 @@ export function CheckInTimeline({
 
   const rawElapsed = parsedLastCheckIn ? diffCalendarDays(parsedLastCheckIn, currentDate) : 0;
   const clampedElapsed = Math.max(0, Math.min(intervalDays, rawElapsed));
-  const progressPercent = intervalDays > 0 ? Math.round((clampedElapsed / intervalDays) * 100) : 0;
+  const progressPercent =
+    parsedLastCheckIn && intervalDays > 0
+      ? Math.round((clampedElapsed / intervalDays) * 100)
+      : 0;
+  const isOverdue = Boolean(parsedLastCheckIn && rawElapsed > intervalDays);
+  const showTodayLabel = Boolean(parsedLastCheckIn && progressPercent > 28 && progressPercent < 72);
 
   const lastCheckInLabel = checkedIn
     ? 'Just now'
@@ -36,19 +41,48 @@ export function CheckInTimeline({
   const nextDueLabel = nextDueDate ? formatShortDate(nextDueDate) : '—';
 
   return (
-    <div>
-      <div className="relative h-3 flex items-center">
+    <div className="overflow-x-clip px-1.5 -mx-1.5">
+      <div className="relative h-3 flex items-center" aria-hidden="true">
+        {/* Base track */}
         <div className="w-full h-px bg-border" />
-        <span aria-hidden="true" className="absolute left-0 w-2.5 h-2.5 rounded-full bg-sage" />
-        <span
-          aria-hidden="true"
-          style={{ left: `${progressPercent}%` }}
-          className="absolute -translate-x-1/2 w-3 h-3 rounded-full bg-surface border-2 border-ink transition-all duration-state-change ease-state-change"
+
+        {/* Elapsed progress track (GPU scaleX) */}
+        <div
+          className={`timeline-track-fill absolute inset-x-0 h-[2px] rounded-full ${
+            isOverdue ? 'bg-amber' : 'bg-sage'
+          }`}
+          style={{ transform: `scaleX(${progressPercent / 100})` }}
         />
+
+        {/* Start dot */}
         <span
-          aria-hidden="true"
-          className="absolute right-0 w-2.5 h-2.5 rounded-full bg-surface border border-ink-tertiary"
+          className={`absolute left-0 w-2.5 h-2.5 rounded-full ${
+            parsedLastCheckIn ? 'bg-sage' : 'bg-surface border border-ink-tertiary'
+          }`}
         />
+
+        {/* End dot */}
+        <span
+          className={`absolute right-0 w-2.5 h-2.5 rounded-full ${
+            isOverdue
+              ? 'bg-amber border border-amber'
+              : 'bg-surface border border-ink-tertiary'
+          }`}
+        />
+
+        {/* Current progress marker (GPU translate3d) */}
+        {parsedLastCheckIn && (
+          <div
+            className="timeline-marker absolute inset-x-0 top-1/2 pointer-events-none"
+            style={{ transform: `translate3d(${progressPercent}%, -50%, 0)` }}
+          >
+            <span
+              className={`block -ml-1.5 w-3 h-3 rounded-full bg-surface border-2 ${
+                isOverdue ? 'border-amber' : 'border-ink'
+              }`}
+            />
+          </div>
+        )}
       </div>
 
       <div className="relative mt-2.5 h-10">
@@ -61,21 +95,21 @@ export function CheckInTimeline({
           </span>
         </div>
 
-        <div
-          style={{ left: `${progressPercent}%` }}
-          className={`absolute top-0 text-center transition-all duration-state-change ease-state-change ${
-            progressPercent <= 10 || progressPercent >= 90
-              ? 'opacity-0 pointer-events-none'
-              : '-translate-x-1/2'
-          }`}
-        >
-          <span className="font-caption text-caption uppercase text-ink-secondary block whitespace-nowrap">
-            Today
-          </span>
-          <span className="font-label text-label text-ink tabular-nums block whitespace-nowrap">
-            {todayLabel}
-          </span>
-        </div>
+        {showTodayLabel && (
+          <div
+            className="timeline-today-label absolute inset-x-0 top-0 pointer-events-none"
+            style={{ transform: `translate3d(${progressPercent}%, 0, 0)` }}
+          >
+            <div className="w-max -translate-x-1/2 text-center">
+              <span className="font-caption text-caption uppercase text-ink-secondary block whitespace-nowrap">
+                Today
+              </span>
+              <span className="font-label text-label text-ink tabular-nums block whitespace-nowrap">
+                {todayLabel}
+              </span>
+            </div>
+          </div>
+        )}
 
         <div className="absolute right-0 top-0 text-right">
           <span className="font-caption text-caption uppercase text-ink-secondary block whitespace-nowrap">

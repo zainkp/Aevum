@@ -39,7 +39,7 @@ export function parseDekEnvelope(value: unknown): DekEnvelope {
   return envelope;
 }
 
-async function wrapForBeneficiary(dek: CryptoKey, publicKey: CryptoKey) {
+export async function wrapForBeneficiary(dek: CryptoKey, publicKey: CryptoKey) {
   const fingerprint = await publicKeyFingerprint(publicKey);
   const wrapped = await crypto.subtle.wrapKey(
     'raw', dek, publicKey, beneficiaryWrapParams(fingerprint)
@@ -93,15 +93,25 @@ export async function unwrapOwnerDek(kek: CryptoKey, value: unknown): Promise<Cr
   return recoverOwnerDek(kek, parseDekEnvelope(value), false);
 }
 
-export async function unwrapBeneficiaryDek(privateKey: CryptoKey, value: unknown): Promise<CryptoKey> {
-  const { beneficiary } = parseDekEnvelope(value);
-  check(beneficiary);
+export async function unwrapBeneficiaryRecipient(
+  privateKey: CryptoKey,
+  recipient: { algorithm: string; wrappedDek: string; publicKeyFingerprint: string }
+): Promise<CryptoKey> {
+  check(recipient.algorithm === RSA_ALGORITHM);
+  const wrappedDek = encodeBase64(readBytes(recipient.wrappedDek, 384));
+  const fingerprint = encodeBase64(readBytes(recipient.publicKeyFingerprint, 32));
   checkBeneficiaryKey(privateKey, 'private');
   const dek = await crypto.subtle.unwrapKey(
-    'raw', decodeBase64(beneficiary.wrappedDek), privateKey,
-    beneficiaryWrapParams(beneficiary.publicKeyFingerprint), 'AES-GCM', false, ['decrypt']
+    'raw', decodeBase64(wrappedDek), privateKey,
+    beneficiaryWrapParams(fingerprint), 'AES-GCM', false, ['decrypt']
   );
   // RSA ciphertext length alone does not establish the size of the wrapped key.
   checkAesKey(dek, 'AES-GCM', 'decrypt');
   return dek;
+}
+
+export async function unwrapBeneficiaryDek(privateKey: CryptoKey, value: unknown): Promise<CryptoKey> {
+  const { beneficiary } = parseDekEnvelope(value);
+  check(beneficiary);
+  return unwrapBeneficiaryRecipient(privateKey, beneficiary);
 }

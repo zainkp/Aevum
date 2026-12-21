@@ -2,22 +2,154 @@
 @tailwind components;
 @tailwind utilities;
 
-@keyframes dialDraw {
+:root {
+  --ease-quiet: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-out-quart: cubic-bezier(0.25, 1, 0.5, 1);
+}
+
+@keyframes quietRise {
   from {
-    stroke-dasharray: 0 var(--circumference, 490);
+    opacity: 0;
+    transform: translate3d(0, 12px, 0);
   }
   to {
-    stroke-dasharray: var(--filled-arc, 265) var(--circumference, 490);
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
   }
 }
 
-.animate-dial-draw {
-  animation: dialDraw 1200ms ease-out forwards;
+@keyframes quietFade {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes popoverIn {
+  from {
+    opacity: 0;
+    transform: translate3d(0, -6px, 0) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes modalIn {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 10px, 0) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes toastIn {
+  from {
+    opacity: 0;
+    transform: translate3d(0, -8px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes checkPop {
+  0% {
+    opacity: 0;
+    transform: scale(0.75);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+.animate-quiet-rise {
+  animation: quietRise 560ms var(--ease-quiet) both;
+  animation-delay: var(--delay, 0ms);
+}
+
+.animate-quiet-fade {
+  animation: quietFade 450ms var(--ease-out-quart) both;
+  animation-delay: var(--delay, 0ms);
+}
+
+.animate-popover-in {
+  transform-origin: top right;
+  animation: popoverIn 180ms var(--ease-quiet) both;
+}
+
+.animate-modal-in {
+  animation: modalIn 240ms var(--ease-quiet) both;
+}
+
+.animate-toast-in {
+  animation: toastIn 220ms var(--ease-quiet) both;
+}
+
+.animate-check-pop {
+  animation: checkPop 220ms var(--ease-quiet) both;
+}
+
+.dial-arc-progress {
+  transition:
+    stroke-dashoffset 1200ms var(--ease-out-quart),
+    stroke-opacity 240ms ease-out;
+}
+
+.timeline-track-fill {
+  transform-origin: left center;
+  transition: transform 600ms var(--ease-out-quart);
+}
+
+.timeline-marker {
+  transition: transform 600ms var(--ease-out-quart);
+}
+
+.timeline-today-label {
+  transition:
+    transform 600ms var(--ease-out-quart),
+    opacity 200ms ease-out;
+}
+
+.checklist-progress-fill {
+  transform-origin: left center;
+  transition: transform 520ms var(--ease-out-quart);
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .animate-dial-draw {
-    animation: none;
-    stroke-dasharray: var(--filled-arc, 265) var(--circumference, 490);
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+
+  .animate-quiet-rise,
+  .animate-quiet-fade,
+  .animate-popover-in,
+  .animate-modal-in,
+  .animate-toast-in,
+  .animate-check-pop {
+    animation: none !important;
+    opacity: 1 !important;
+    transform: none !important;
+  }
+
+  .dial-arc-progress,
+  .timeline-track-fill,
+  .timeline-marker,
+  .timeline-today-label,
+  .checklist-progress-fill {
+    transition: none !important;
   }
 }

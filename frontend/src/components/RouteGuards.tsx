@@ -1,6 +1,6 @@
 import { Navigate, Outlet, useLocation } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
-import { OpenDialMark } from './DialMark';
+import { AevumIcon } from './AevumLogo';
 
 function SessionLoadingScreen() {
   return (
@@ -10,7 +10,7 @@ function SessionLoadingScreen() {
       aria-live="polite"
     >
       <div className="flex flex-col items-center gap-4 text-center">
-        <OpenDialMark size={32} />
+        <AevumIcon size={40} />
         <p className="font-body text-body text-ink-secondary">Restoring your session…</p>
       </div>
     </div>
