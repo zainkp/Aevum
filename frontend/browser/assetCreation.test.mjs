@@ -146,6 +146,11 @@ test('encrypted creation in a browser with isolated network boundaries', { timeo
   await page.locator('#asset-title').waitFor();
 
   await t.test('title, missing file, invalid selection and drag-and-drop', async () => {
+    assert.equal(await page.getByRole('switch').count(), 0);
+    await see('Beneficiary inheritance');
+    await see('Beneficiary enrollment pending');
+    await page.locator('#asset-beneficiary-label').waitFor();
+    await see('Optional unencrypted label shown on your beneficiary’s Inheritance page before recovery.');
     await click('Save asset');
     await see('Please enter a title');
     await page.locator('#asset-title').fill('Synthetic file title');
@@ -189,6 +194,7 @@ test('encrypted creation in a browser with isolated network boundaries', { timeo
     await see('Completed · Encrypted asset saved.');
     assert.equal(rows.length, 1);
     assert.equal(rows[0].recovery_status, 'secured');
+    assert.equal(rows[0].share_with_beneficiary, true);
     assert.equal(uploads.length, 1);
   });
 
@@ -324,11 +330,14 @@ test('encrypted creation in a browser with isolated network boundaries', { timeo
     rows.unshift({
       id: crypto.randomUUID(), vault_id: vault.id, owner_id: owner, title: 'Legacy attachment',
       file_name: 'legacy.txt', file_size_label: '20 B', encryption_version: null, encrypted_metadata: null,
+      share_with_beneficiary: false,
       updated_at: new Date().toISOString(),
     });
     await page.goto('/vault');
     await see('legacy.txt');
     assert.equal(await page.getByRole('button', { name: /download/i }).count(), 0);
+    const legacyRow = rows[0];
+    assert.equal(legacyRow.share_with_beneficiary, false);
   });
   assert.deepEqual(errors, []);
 });

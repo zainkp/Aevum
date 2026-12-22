@@ -92,7 +92,7 @@ interface VaultContextValue {
   }) => void;
   removeBeneficiary: () => void;
   resendInvitation: () => void;
-  recordBeneficiaryRegistration: (ownerId: string, vaultId: string) => void;
+  recordBeneficiaryRegistration: (ownerId: string, vaultId: string, options?: { renewal?: boolean }) => void;
   recordCheckIn: () => void | Promise<void>;
   updateSchedule: (
     intervalDays: CheckInIntervalDays,
@@ -351,12 +351,37 @@ function OwnerVaultProvider({ userId, children }: { userId: string | null; child
   const clearOnChainError = () => setOnChainError(null);
   const clearOnChainNotice = () => setOnChainNotice(null);
 
-  const recordBeneficiaryRegistration = (ownerId: string, targetVaultId: string) => {
+  const recordBeneficiaryRegistration = (ownerId: string, targetVaultId: string, options?: { renewal?: boolean }) => {
     if (userIdRef.current !== ownerId || vaultIdRef.current !== targetVaultId) return;
-    const input: CreateActivityEventInput = {
-      title: 'Beneficiary encryption key registered', detail: 'Public key registration confirmed',
-      category: 'Vault changes', iconName: 'users', tileTone: 'sage',
-    };
+    setBeneficiary((prev) =>
+      prev ? { ...prev, hasRegisteredEncryptionKey: true } : prev
+    );
+    if (options?.renewal) {
+      // Clear stale in-memory release-sync flags immediately so SharedKeySyncAction
+      // prompts resynchronization against the new enrollment generation without locking the vault.
+      setAssets((prev) =>
+        prev.map((asset) =>
+          asset.releaseSynced || asset.releaseEnvelopeHash
+            ? { ...asset, releaseSynced: undefined, releaseEnvelopeHash: undefined }
+            : asset
+        )
+      );
+    }
+    const input: CreateActivityEventInput = options?.renewal
+      ? {
+          title: 'Beneficiary registration renewed',
+          detail: 'Enrollment generation rotated and verified',
+          category: 'Vault changes',
+          iconName: 'users',
+          tileTone: 'sage',
+        }
+      : {
+          title: 'Beneficiary encryption key registered',
+          detail: 'Public key registration confirmed',
+          category: 'Vault changes',
+          iconName: 'users',
+          tileTone: 'sage',
+        };
     const tempId = appendOptimisticEvent(input);
     void persistEvent(targetVaultId, ownerId, tempId, input).catch(() => {
       if (userIdRef.current === ownerId && vaultIdRef.current === targetVaultId) {

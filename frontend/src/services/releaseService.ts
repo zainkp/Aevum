@@ -4,6 +4,7 @@ import {
   ownerReleaseAuthorizationPayload,
   parseAssetReleaseDescriptor,
   parseReleaseKeyDescriptor,
+  releaseDomain,
   type AssetReleaseDescriptor,
   type OwnerReleaseAuthorization,
   type ReleaseContext,
@@ -405,4 +406,83 @@ export async function submitPreparedRelease(params: {
     await persistReleaseEnvelopeRow(client, prepared.dbRow, signal);
   }
   return { envelopeHash: prepared.envelopeHash };
+}
+
+const RETIRE_GENERATION_TYPES = {
+  RetireEnrollmentGeneration: [
+    { name: 'vaultId', type: 'string' },
+    { name: 'onChainVaultId', type: 'bytes32' },
+    { name: 'owner', type: 'address' },
+    { name: 'enrollmentGeneration', type: 'string' },
+    { name: 'issuedAt', type: 'uint64' },
+  ],
+};
+
+/**
+ * Optionally asks the configured local release service to retire all active envelopes
+ * bound to a superseded enrollment generation. Even if unreachable, the release service
+ * rejects stale envelopes at recovery/release time via chain checkpoint verification.
+ */
+export async function retireReleaseGeneration(params: {
+  releaseBaseUrl: string;
+  chainId: number;
+  contractAddress: string;
+  vaultId: string;
+  onChainVaultId: string;
+  ownerWallet: string;
+  enrollmentGeneration: string;
+  signTypedData: EnrollmentSigner;
+  signal: AbortSignal;
+  fetcher?: typeof fetch;
+}): Promise<{ retired: number }> {
+  const {
+    releaseBaseUrl,
+    chainId,
+    contractAddress,
+    vaultId,
+    onChainVaultId,
+    ownerWallet,
+    enrollmentGeneration,
+    signTypedData,
+    signal,
+    fetcher = fetch,
+  } = params;
+  const deployment = approvedDeployment(chainId, contractAddress);
+  const owner = enrollmentAddress(ownerWallet);
+  const issuedAt = currentUnixTime();
+  const message = {
+    vaultId: vaultId.toLowerCase(),
+    onChainVaultId: onChainVaultId.toLowerCase(),
+    owner,
+    enrollmentGeneration: enrollmentGeneration.toLowerCase(),
+    issuedAt,
+  };
+  const signature = await signTypedData({
+    domain: releaseDomain(deployment.chainId, deployment.contractAddress),
+    types: {
+      EIP712Domain: [
+        { name: 'name', type: 'string' },
+        { name: 'version', type: 'string' },
+        { name: 'chainId', type: 'uint256' },
+        { name: 'verifyingContract', type: 'address' },
+      ],
+      ...RETIRE_GENERATION_TYPES,
+    },
+    primaryType: 'RetireEnrollmentGeneration',
+    message,
+  });
+  signal.throwIfAborted();
+  const response = await fetcher(`${releaseBaseUrl}/v1/retire-generation`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    credentials: 'omit',
+    cache: 'no-store',
+    body: JSON.stringify({ ...message, signature }),
+    signal: AbortSignal.any([signal, AbortSignal.timeout(10_000)]),
+  });
+  if (!response.ok) {
+    throw new Error('Could not retire previous envelopes on the local release service.');
+  }
+  const body = (await response.json()) as { retired?: unknown };
+  return { retired: typeof body.retired === 'number' ? body.retired : 0 };
 }

@@ -614,3 +614,121 @@ test('rejects retired beneficiary registration after beneficiary change away and
   assert.equal(retiredManifest.res.status, 403);
   assert.equal(retiredManifest.body.error.code, 'registration_retired');
 });
+
+async function signRetireRequest(signer, { vaultId, onChainVaultId, owner, enrollmentGeneration, issuedAt }) {
+  const domain = { name: 'Aevum', version: '1', chainId: 31337, verifyingContract: contractAddress };
+  const types = {
+    RetireEnrollmentGeneration: [
+      { name: 'vaultId', type: 'string' },
+      { name: 'onChainVaultId', type: 'bytes32' },
+      { name: 'owner', type: 'address' },
+      { name: 'enrollmentGeneration', type: 'string' },
+      { name: 'issuedAt', type: 'uint64' },
+    ],
+  };
+  const message = { vaultId, onChainVaultId, owner, enrollmentGeneration, issuedAt };
+  const signature = await signer.signTypedData(domain, types, message);
+  return { ...message, signature };
+}
+
+test('retire-generation requires current on-chain owner, vault ID binding, fresh timestamp, and unrecovered vault', async () => {
+  const vaultSetup = await setupEnrolledVault();
+  const { kek } = await createOwnerKey('synthetic owner phrase retire auth test');
+  const assetId = crypto.randomUUID();
+  const encrypted = await encryptAsset(kek, { vaultId: vaultSetup.vaultId, assetId }, {
+    metadata: { title: 'Protected Record', description: '', note: 'Note', file: null },
+  });
+  const { registerRes } = await sealAndRegisterAsset({
+    vaultSetup,
+    ownerKek: kek,
+    assetId,
+    asset: encrypted,
+  });
+  assert.equal(registerRes.status, 201);
+
+  const now = Math.floor(Date.now() / 1000);
+  const postRetire = async (body) => {
+    const res = await fetch(`${releaseUrl}/v1/retire-generation`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', origin: ORIGIN },
+      body: JSON.stringify(body),
+    });
+    return { res, body: await res.json() };
+  };
+
+  // 1. Non-owner signing with their own valid wallet is rejected on-chain
+  const attackerAttempt = await postRetire(
+    await signRetireRequest(strangerSigner, {
+      vaultId: vaultSetup.vaultId,
+      onChainVaultId: vaultSetup.onChainVaultId,
+      owner: getAddress(strangerSigner.address),
+      enrollmentGeneration: vaultSetup.enrollmentGeneration,
+      issuedAt: now,
+    })
+  );
+  assert.equal(attackerAttempt.res.status, 403);
+  assert.equal(attackerAttempt.body.error.code, 'not_vault_owner');
+  assert.ok(await store.getActiveAssetRecord(vaultSetup.vaultId, assetId));
+
+  // 2. Cross-vault attack (attacker owns a different vault) is rejected by id(vaultId) binding
+  const attackerVaultId = crypto.randomUUID();
+  const attackerOnChainVaultId = ethers.id(attackerVaultId);
+  await (
+    await contract.connect(strangerSigner).registerVault(attackerOnChainVaultId, beneficiarySigner.address, INTERVAL, GRACE)
+  ).wait();
+  const crossVaultAttempt = await postRetire(
+    await signRetireRequest(strangerSigner, {
+      vaultId: vaultSetup.vaultId,
+      onChainVaultId: attackerOnChainVaultId,
+      owner: getAddress(strangerSigner.address),
+      enrollmentGeneration: vaultSetup.enrollmentGeneration,
+      issuedAt: now,
+    })
+  );
+  assert.equal(crossVaultAttempt.res.status, 400);
+  assert.equal(crossVaultAttempt.body.error.code, 'vault_mismatch');
+  assert.ok(await store.getActiveAssetRecord(vaultSetup.vaultId, assetId));
+
+  // 3. Stale timestamp is rejected
+  const staleAttempt = await postRetire(
+    await signRetireRequest(ownerSigner, {
+      vaultId: vaultSetup.vaultId,
+      onChainVaultId: vaultSetup.onChainVaultId,
+      owner: getAddress(ownerSigner.address),
+      enrollmentGeneration: vaultSetup.enrollmentGeneration,
+      issuedAt: now - 301,
+    })
+  );
+  assert.equal(staleAttempt.res.status, 401);
+  assert.equal(staleAttempt.body.error.code, 'request_expired');
+  assert.ok(await store.getActiveAssetRecord(vaultSetup.vaultId, assetId));
+
+  // 4. Legitimate owner retires active generation cleanly
+  const validRetire = await postRetire(
+    await signRetireRequest(ownerSigner, {
+      vaultId: vaultSetup.vaultId,
+      onChainVaultId: vaultSetup.onChainVaultId,
+      owner: getAddress(ownerSigner.address),
+      enrollmentGeneration: vaultSetup.enrollmentGeneration,
+      issuedAt: now,
+    })
+  );
+  assert.equal(validRetire.res.status, 200);
+  assert.equal(validRetire.body.retired, 1);
+  assert.equal(await store.getActiveAssetRecord(vaultSetup.vaultId, assetId), null);
+
+  // 5. After vault is recovered on-chain, retirement is rejected
+  await advanceTimeAndMine(INTERVAL + GRACE + 10);
+  await (await contract.connect(beneficiarySigner).initiateRecovery(vaultSetup.onChainVaultId)).wait();
+  const afterRecovery = await postRetire(
+    await signRetireRequest(ownerSigner, {
+      vaultId: vaultSetup.vaultId,
+      onChainVaultId: vaultSetup.onChainVaultId,
+      owner: getAddress(ownerSigner.address),
+      enrollmentGeneration: vaultSetup.enrollmentGeneration,
+      issuedAt: now,
+    })
+  );
+  assert.equal(afterRecovery.res.status, 409);
+  assert.equal(afterRecovery.body.error.code, 'vault_already_recovered');
+});

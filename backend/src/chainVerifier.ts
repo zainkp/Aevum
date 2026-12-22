@@ -163,6 +163,28 @@ export async function verifyCheckpointAndUnchangedBeneficiary(
   }
 }
 
+export async function verifyActiveVaultOwner(
+  rpc: RpcCaller,
+  input: {
+    chainId: number;
+    contractAddress: string;
+    onChainVaultId: string;
+    owner: string;
+  }
+) {
+  const contract = assertApprovedContract(input.chainId, input.contractAddress);
+  await verifyChainNetwork(rpc, input.chainId);
+  const live = await readContractVault(rpc, contract, input.onChainVaultId);
+
+  if (live.recovered || live.status === 3) {
+    throw new ReleaseAuthError(409, 'vault_already_recovered', 'Vault has already been recovered on-chain.');
+  }
+  if (live.owner !== getAddress(input.owner)) {
+    throw new ReleaseAuthError(403, 'not_vault_owner', 'Owner wallet does not match the on-chain vault owner.');
+  }
+  return live;
+}
+
 export async function verifyActiveOwnerDesignation(
   rpc: RpcCaller,
   input: {

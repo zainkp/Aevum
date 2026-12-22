@@ -345,6 +345,8 @@ test('two-profile end-to-end owner sync and offline beneficiary recovery on Hard
   await ownerPage.getByRole('button', { name: 'Unlock vault', exact: true }).click();
   await ownerPage.locator('#vault-phrase').fill(ownerPhrase);
   await ownerPage.locator('dialog button[type=submit]').click();
+  assert.equal(await ownerPage.getByRole('switch').count(), 0);
+  assert.equal(await ownerPage.getByText(/enrollment pending/i).count(), 0);
   await ownerPage.locator('#asset-title').fill('Shared Will Document');
   await ownerPage.locator('#asset-desc').fill('Encrypted file for beneficiary');
   await ownerPage.locator('input[type=file]').setInputFiles({
@@ -358,17 +360,33 @@ test('two-profile end-to-end owner sync and offline beneficiary recovery on Hard
   assert.equal(releaseRows.length, 1);
   assert.equal(await ownerPage.getByText('Key pending').count(), 0);
 
-  // Create private control asset (shareWithBeneficiary unchecked)
+  // Create draft instruction (must stay excluded from conditional release & recovery)
   await ownerPage.getByRole('link', { name: 'Add an asset', exact: true }).first().click();
-  await ownerPage.locator('#asset-title').fill('Private Control Secret');
+  await ownerPage.locator('#asset-title').fill('Draft Control Secret');
   await ownerPage.getByRole('tab', { name: 'Write an instruction' }).click();
-  await ownerPage.getByLabel('Instruction', { exact: true }).fill('Owner-only secret never shared');
-  await ownerPage.getByRole('switch').click();
-  await ownerPage.getByRole('button', { name: 'Save asset', exact: true }).click();
+  await ownerPage.getByLabel('Instruction', { exact: true }).fill('Draft secret excluded from recovery');
+  await ownerPage.getByRole('button', { name: 'Save as draft', exact: true }).click();
   await ownerPage.waitForURL('**/vault');
-  await ownerPage.getByText('Private Control Secret').first().waitFor();
+  await ownerPage.getByText('Draft Control Secret').first().waitFor();
+
+  // Existing private legacy asset stays private and excluded from recovery
+  assetRows.push({
+    id: crypto.randomUUID(),
+    vault_id: vaultId,
+    owner_id: ownerId,
+    title: 'Private Control Secret',
+    category: 'Private Files & Instructions',
+    description: 'Owner-only secret never shared',
+    note: 'Owner-only secret never shared',
+    share_with_beneficiary: false,
+    is_draft: false,
+    recovery_status: 'secured',
+    encryption_version: null,
+    encrypted_metadata: null,
+    updated_at: new Date().toISOString(),
+  });
   assert.equal(releaseRows.length, 1);
-  assert.equal(assetRows.length, 2);
+  assert.equal(assetRows.length, 3);
   assert.equal(ownerErrors.length, 0);
 
   // Owner goes completely offline!
@@ -484,6 +502,8 @@ test('two-profile end-to-end owner sync and offline beneficiary recovery on Hard
   await benPage.getByText('Encrypted file for beneficiary').first().waitFor();
   assert.equal(await benPage.getByText('Private Control Secret').count(), 0);
   assert.equal(await benPage.getByText('Owner-only secret never shared').count(), 0);
+  assert.equal(await benPage.getByText('Draft Control Secret').count(), 0);
+  assert.equal(await benPage.getByText('Draft secret excluded from recovery').count(), 0);
 
   const downloadPromise = benPage.waitForEvent('download');
   await benPage.getByRole('button', { name: 'Download original file', exact: true }).click();

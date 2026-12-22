@@ -56,6 +56,12 @@ test('beneficiary enrollment across the owner and public routes', { timeout: 90_
   let keyRegistration;
   let generation = crypto.randomUUID();
   let registrationWrites = 0;
+  let chainLatestBlock = 17;
+  let blockHashOverride = null;
+  let failRpcTemporarily = false;
+  let renewalRow = null;
+  let activeReleaseEnvelopes = [];
+  let accountLinks = [];
   const activities = [];
   page.on('pageerror', error => errors.push(error.name));
 
@@ -95,6 +101,58 @@ test('beneficiary enrollment across the owner and public routes', { timeout: 90_
       return respond([{ id: beneficiaryId, owner_id: ownerId, vault_id: vaultId, wallet_address: storedWallet,
         enrollment_generation: generation, ...keyRegistration }]);
     }
+    if (registrationSupported && url.pathname.endsWith('/beneficiary_registration_renewals')) {
+      return respond(renewalRow && renewalRow.status === 'pending' ? [renewalRow] : []);
+    }
+    if (registrationSupported && url.pathname.endsWith('/rpc/start_beneficiary_registration_renewal') && request.method() === 'POST') {
+      renewalRow = {
+        id: crypto.randomUUID(),
+        owner_id: ownerId,
+        vault_id: vaultId,
+        beneficiary_id: beneficiaryId,
+        previous_enrollment_generation: generation,
+        pending_enrollment_generation: crypto.randomUUID(),
+        beneficiary_wallet: storedWallet.toLowerCase(),
+        status: 'pending',
+        created_at: new Date().toISOString(),
+        expires_at: new Date(Date.now() + 7 * 86400_000).toISOString(),
+      };
+      return respond(renewalRow);
+    }
+    if (registrationSupported && url.pathname.endsWith('/rpc/cancel_beneficiary_registration_renewal') && request.method() === 'POST') {
+      const body = request.postDataJSON();
+      if (renewalRow && renewalRow.id === body.p_renewal_id && renewalRow.status === 'pending') {
+        renewalRow = { ...renewalRow, status: 'cancelled' };
+        return respond(true);
+      }
+      return respond(false);
+    }
+    if (registrationSupported && url.pathname.endsWith('/rpc/confirm_beneficiary_registration_renewal') && request.method() === 'POST') {
+      const body = request.postDataJSON();
+      const prevGen = generation;
+      generation = renewalRow.pending_enrollment_generation;
+      keyRegistration = {
+        registration_proof: body.p_registration_proof,
+        public_encryption_key: body.p_public_encryption_key,
+        public_key_fingerprint: body.p_public_key_fingerprint,
+        encryption_key_version: 1,
+        encryption_key_registered_at: new Date().toISOString(),
+      };
+      renewalRow = { ...renewalRow, status: 'confirmed' };
+      // Simulate Phase 5.5C and Phase 6.2 triggers firing on generation rotation.
+      activeReleaseEnvelopes = activeReleaseEnvelopes.map((env) => ({ ...env, status: 'retired' }));
+      accountLinks = accountLinks.filter((link) => link.enrollment_generation === generation);
+      return respond({
+        renewal_id: renewalRow.id,
+        previous_enrollment_generation: prevGen,
+        id: beneficiaryId,
+        owner_id: ownerId,
+        vault_id: vaultId,
+        wallet_address: storedWallet,
+        enrollment_generation: generation,
+        ...keyRegistration,
+      });
+    }
     if (registrationSupported && url.pathname.endsWith('/activity_events') && request.method() === 'POST') {
       const event = request.postDataJSON();
       activities.push(event);
@@ -116,9 +174,14 @@ test('beneficiary enrollment across the owner and public routes', { timeout: 90_
   });
 
   await context.exposeBinding('mockEnrollmentRpc', async (_, method, params) => {
+    if (failRpcTemporarily && method === 'eth_getBlockByNumber') {
+      throw new Error('ECONNREFUSED');
+    }
     if (method === 'eth_getBlockByNumber') {
-      const block = params[0] === 'latest' ? (changedOnChain ? 19 : 17) : Number(params[0]);
-      return { number: toQuantity(block), hash: id(`synthetic browser block ${block}`) };
+      const block = params[0] === 'latest' ? (changedOnChain ? 19 : chainLatestBlock) : Number(params[0]);
+      if (params[0] !== 'latest' && block > chainLatestBlock) return null;
+      const hash = blockHashOverride && params[0] !== 'latest' ? blockHashOverride : id(`synthetic browser block ${block}`);
+      return { number: toQuantity(block), hash };
     }
     if (method === 'eth_getLogs') {
       assert.equal(params[0].topics[1], onChainVaultId);
@@ -428,6 +491,92 @@ test('beneficiary enrollment across the owner and public routes', { timeout: 90_
     await page.waitForURL('**/login');
     assert.equal(await ready.count(), 0);
     assert.equal(registrationWrites, 1);
+    assert.deepEqual(errors, []);
+  });
+
+  await t.test('classifies Hardhat reset checkpoint failures and completes two-stage renewal keeping the existing kit', async () => {
+    activeReleaseEnvelopes = [{ id: crypto.randomUUID(), enrollment_generation: generation, status: 'active' }];
+    accountLinks = [{ id: crypto.randomUUID(), enrollment_generation: generation }];
+    const oldGeneration = generation;
+    const oldReceiptBuffer = registrationFile;
+
+    await page.getByLabel('Email address').fill('owner@example.invalid');
+    await page.getByLabel('Password', { exact: true }).fill('synthetic owner password');
+    await button('Sign in').click();
+    await page.getByRole('link', { name: 'Beneficiaries', exact: true }).first().click();
+
+    // 1. Simulate temporary RPC failure -> must NOT blame Hardhat reset
+    failRpcTemporarily = true;
+    await page.reload();
+    await page.getByText('Network or RPC temporarily unavailable').waitFor();
+    assert.equal(await page.getByText(/reset/i).count(), 0);
+    failRpcTemporarily = false;
+
+    // 2. Simulate Hardhat reset where stored block (17) > latest block (3)
+    chainLatestBlock = 3;
+    await button('Retry').click();
+    await page.getByText('Historical enrollment checkpoint unavailable').waitFor();
+    await page.getByText(/block 17.*block 3/i).waitFor();
+    await page.getByText(/not been cleared/i).waitFor();
+    assert.equal(generation, oldGeneration);
+
+    // 3. Start renewal -> cancel preserves existing registration, release envelope, and account link
+    await button('Start registration renewal').click();
+    await page.getByRole('heading', { name: 'Registration renewal pending' }).waitFor();
+    await button('Cancel renewal').click();
+    await page.getByText(/existing registration was not modified/i).waitFor();
+    assert.equal(generation, oldGeneration);
+    assert.equal(activeReleaseEnvelopes[0].status, 'active');
+    assert.equal(accountLinks.length, 1);
+
+    // 4. Start renewal again -> create renewal invitation -> beneficiary reuses existing recovery kit
+    await button('Start registration renewal').click();
+    await page.getByRole('heading', { name: 'Registration renewal pending' }).waitFor();
+    await button('Create renewal invitation').click();
+    const renewalLink = await page.getByLabel('Renewal enrollment link').inputValue();
+    assert.equal(readEnrollmentLink(new URL(renewalLink).hash).version, 2);
+
+    // 5. Old registration replay is rejected against the pending renewal generation
+    await page.getByLabel('Renewed registration JSON file').setInputFiles({
+      name: 'old-registration.json', mimeType: 'application/json', buffer: oldReceiptBuffer,
+    });
+    await alert(/previous enrollment generation/i).waitFor();
+
+    // 6. Beneficiary opens renewal link and reuses the EXACT existing kit + passphrase
+    await page.goto(renewalLink);
+    await connect();
+    await button('Verify an existing kit').click();
+    await page.getByLabel('Recovery kit file').setInputFiles({
+      name: 'aevum-recovery-kit.json', mimeType: 'application/json', buffer: file,
+    });
+    await enterPhrase(passphrase);
+    await button('Verify recovery kit').click();
+    await page.getByRole('heading', { name: 'Recovery kit verified' }).waitFor();
+    const downloadEvent = page.waitForEvent('download');
+    await button('Create registration file').click();
+    const download = await downloadEvent;
+    const renewedFile = await readFile(await download.path());
+    const renewedReceipt = JSON.parse(renewedFile);
+    assert.equal(renewedReceipt.publicKeyFingerprint, receipt.publicKeyFingerprint);
+    assert.notEqual(renewedReceipt.invitation.enrollmentGeneration, oldGeneration);
+
+    // 7. Owner imports renewed registration, reviews matching fingerprint, confirms renewal
+    await page.goto('/beneficiaries');
+    await page.getByRole('heading', { name: 'Registration renewal pending' }).waitFor();
+    await page.getByLabel('Renewed registration JSON file').setInputFiles({
+      name: 'renewed-registration.json', mimeType: 'application/json', buffer: renewedFile,
+    });
+    await page.getByRole('heading', { name: 'Renewal ready for confirmation' }).waitFor();
+    await page.getByText(/Matches the existing registered encryption key/).waitFor();
+    await button('Confirm renewal').click();
+    await page.getByText('Encryption key registered', { exact: true }).waitFor();
+
+    // Verify generation rotated, old release envelope retired, old account link removed, key preserved
+    assert.equal(generation, renewedReceipt.invitation.enrollmentGeneration);
+    assert.notEqual(generation, oldGeneration);
+    assert.equal(keyRegistration.public_key_fingerprint, receipt.publicKeyFingerprint);
+    assert.equal(activeReleaseEnvelopes[0].status, 'retired');
+    assert.equal(accountLinks.length, 0);
     assert.deepEqual(errors, []);
   });
 });

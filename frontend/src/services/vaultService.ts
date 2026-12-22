@@ -478,6 +478,7 @@ export async function fetchUserVaultBundle(userId: string): Promise<UserVaultBun
     vaultData.last_checkin_at || checkInRows[0]?.checked_in_at || checkInRows[0]?.created_at || null;
 
   let releaseHashes = new Map<string, string>();
+  let hasRegisteredEncryptionKey = false;
   if (beneficiaryRes.data?.wallet_address) {
     try {
       const reg = await readRegistrationState(
@@ -489,6 +490,12 @@ export async function fetchUserVaultBundle(userId: string): Promise<UserVaultBun
           beneficiaryWallet: beneficiaryRes.data.wallet_address,
         },
         AbortSignal.timeout(10_000)
+      );
+      hasRegisteredEncryptionKey = Boolean(
+        reg?.registration_proof &&
+        reg.public_encryption_key &&
+        reg.public_key_fingerprint &&
+        reg.encryption_key_version === 1
       );
       if (reg?.enrollment_generation) {
         releaseHashes = await fetchActiveReleaseAssetHashes(
@@ -526,7 +533,9 @@ export async function fetchUserVaultBundle(userId: string): Promise<UserVaultBun
         ? { ...mapped, releaseSynced: true, releaseEnvelopeHash }
         : mapped;
     }),
-    beneficiary: beneficiaryRes.data ? mapBeneficiaryRow(beneficiaryRes.data) : null,
+    beneficiary: beneficiaryRes.data
+      ? { ...mapBeneficiaryRow(beneficiaryRes.data), hasRegisteredEncryptionKey }
+      : null,
     checkInHistory: mapCheckInRows(checkInRows),
     events: ((eventsRes.data ?? []) as ActivityEventRow[]).map(mapActivityEventRow),
   };

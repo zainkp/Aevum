@@ -402,6 +402,10 @@ export function BeneficiariesPage() {
                   setRegistrationRevision((revision) => revision + 1);
                   recordBeneficiaryRegistration(user.id, vaultId);
                 }}
+                onRenewed={() => {
+                  setRegistrationRevision((revision) => revision + 1);
+                  recordBeneficiaryRegistration(user.id, vaultId, { renewal: true });
+                }}
               />
             </div>
           ) : isOnChainStale ? (

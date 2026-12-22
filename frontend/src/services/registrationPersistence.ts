@@ -128,3 +128,230 @@ export async function persistRegistration(
   signal.throwIfAborted();
   return { registration: confirmed, created: Boolean(data && !error) };
 }
+
+export interface PendingRegistrationRenewal {
+  id: string;
+  owner_id: string;
+  vault_id: string;
+  beneficiary_id: string;
+  previous_enrollment_generation: string;
+  pending_enrollment_generation: string;
+  beneficiary_wallet: string;
+  status: 'pending' | 'confirmed' | 'cancelled';
+  created_at: string;
+  expires_at: string;
+}
+
+const renewalColumns =
+  'id,owner_id,vault_id,beneficiary_id,previous_enrollment_generation,' +
+  'pending_enrollment_generation,beneficiary_wallet,status,created_at,expires_at';
+
+function isMissingRenewalMigrationError(error: { code?: string; message?: string } | null): boolean {
+  if (!error) return false;
+  return (
+    ['42P01', '42883', 'PGRST202', 'PGRST205'].includes(error.code ?? '') ||
+    /beneficiary_registration_renewals|start_beneficiary_registration_renewal|confirm_beneficiary_registration_renewal|cancel_beneficiary_registration_renewal/i.test(
+      error.message ?? ''
+    )
+  );
+}
+
+function validRenewalRow(raw: unknown, scope: BeneficiaryRegistrationScope): PendingRegistrationRenewal | null {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const row = raw as Partial<PendingRegistrationRenewal>;
+  if (
+    typeof row.id !== 'string' ||
+    row.owner_id !== scope.ownerId ||
+    row.vault_id !== scope.vaultId ||
+    row.beneficiary_id !== scope.beneficiaryId ||
+    !validEnrollmentGeneration(row.previous_enrollment_generation) ||
+    !validEnrollmentGeneration(row.pending_enrollment_generation) ||
+    row.previous_enrollment_generation === row.pending_enrollment_generation ||
+    typeof row.beneficiary_wallet !== 'string' ||
+    enrollmentAddress(row.beneficiary_wallet) !== enrollmentAddress(scope.beneficiaryWallet) ||
+    row.status !== 'pending' ||
+    typeof row.created_at !== 'string' ||
+    typeof row.expires_at !== 'string'
+  ) {
+    return null;
+  }
+  return row as PendingRegistrationRenewal;
+}
+
+export async function readPendingRenewal(
+  client: SupabaseClient,
+  scope: BeneficiaryRegistrationScope,
+  signal: AbortSignal
+): Promise<{ supported: boolean; renewal: PendingRegistrationRenewal | null }> {
+  signal.throwIfAborted();
+  const { data, error } = await client
+    .from('beneficiary_registration_renewals')
+    .select(renewalColumns)
+    .match({
+      owner_id: scope.ownerId,
+      vault_id: scope.vaultId,
+      beneficiary_id: scope.beneficiaryId,
+      status: 'pending',
+    })
+    .order('created_at', { ascending: false })
+    .limit(1)
+    .abortSignal(signal)
+    .maybeSingle<PendingRegistrationRenewal>();
+  signal.throwIfAborted();
+  if (isMissingRenewalMigrationError(error)) {
+    return { supported: false, renewal: null };
+  }
+  if (error) {
+    throw new Error('Could not read the pending registration renewal.');
+  }
+  if (!data) {
+    return { supported: true, renewal: null };
+  }
+  const expiresAt = Date.parse(data.expires_at);
+  if (!Number.isFinite(expiresAt) || expiresAt <= Date.now()) {
+    return { supported: true, renewal: null };
+  }
+  const valid = validRenewalRow(data, scope);
+  if (!valid) {
+    throw new Error('The pending registration renewal record is invalid.');
+  }
+  return { supported: true, renewal: valid };
+}
+
+export async function startRegistrationRenewal(
+  client: SupabaseClient,
+  scope: BeneficiaryRegistrationScope,
+  signal: AbortSignal
+): Promise<PendingRegistrationRenewal> {
+  signal.throwIfAborted();
+  const { data, error } = await client
+    .rpc('start_beneficiary_registration_renewal', {
+      p_vault_id: scope.vaultId,
+      p_beneficiary_id: scope.beneficiaryId,
+    })
+    .abortSignal(signal);
+  signal.throwIfAborted();
+  if (isMissingRenewalMigrationError(error)) {
+    throw new Error(
+      'Registration renewal requires the Phase 6.2B Supabase migration (supabase/proposals/phase_6_2b_registration_renewal.sql).'
+    );
+  }
+  if (error) {
+    throw new Error(error.message || 'Could not start registration renewal.');
+  }
+  const renewal = validRenewalRow(data, scope);
+  if (!renewal) {
+    throw new Error('The returned registration renewal record is invalid.');
+  }
+  return renewal;
+}
+
+export async function cancelRegistrationRenewal(
+  client: SupabaseClient,
+  renewalId: string,
+  signal: AbortSignal
+): Promise<boolean> {
+  signal.throwIfAborted();
+  const { data, error } = await client
+    .rpc('cancel_beneficiary_registration_renewal', { p_renewal_id: renewalId })
+    .abortSignal(signal);
+  signal.throwIfAborted();
+  if (isMissingRenewalMigrationError(error)) {
+    throw new Error(
+      'Registration renewal requires the Phase 6.2B Supabase migration (supabase/proposals/phase_6_2b_registration_renewal.sql).'
+    );
+  }
+  if (error) {
+    throw new Error(error.message || 'Could not cancel the pending registration renewal.');
+  }
+  return Boolean(data);
+}
+
+export function requireRenewalRegistrationContext(
+  registration: BeneficiaryRegistration,
+  expected: EnrollmentVault,
+  renewal: PendingRegistrationRenewal
+) {
+  if (!sameEnrollmentVault(registration.invitation, expected)) {
+    throw new Error('This registration belongs to a different vault or wallet.');
+  }
+  if (registration.invitation.enrollmentGeneration === renewal.previous_enrollment_generation) {
+    throw new Error('This registration belongs to the previous enrollment generation. Use the fresh renewal link to create a new registration file.');
+  }
+  if (registration.invitation.enrollmentGeneration !== renewal.pending_enrollment_generation) {
+    throw new Error('This registration does not match the active renewal invitation. Import the file signed for the pending renewal.');
+  }
+}
+
+export async function confirmRegistrationRenewal(
+  client: SupabaseClient,
+  scope: BeneficiaryRegistrationScope,
+  expected: EnrollmentVault,
+  renewal: PendingRegistrationRenewal,
+  registration: BeneficiaryRegistration,
+  signal: AbortSignal
+): Promise<{
+  registration: BeneficiaryRegistration;
+  previousEnrollmentGeneration: string;
+  newEnrollmentGeneration: string;
+}> {
+  if (expected.vaultId !== deriveOnChainVaultId(scope.vaultId) || expected.beneficiary !== enrollmentAddress(scope.beneficiaryWallet)) {
+    throw new Error('This registration belongs to a different vault or wallet.');
+  }
+  const signed = await verifySignedRegistration(registration);
+  requireCurrentRegistration(signed.registration);
+  requireRenewalRegistrationContext(signed.registration, expected, renewal);
+
+  const row = await readRegistrationState(client, scope, signal);
+  if (!row) {
+    throw new Error('Public key registration requires the Phase 5.5B database migration.');
+  }
+  if (row.enrollment_generation !== renewal.previous_enrollment_generation) {
+    throw new Error('The beneficiary enrollment generation changed while renewal was pending. Refresh and start a new renewal.');
+  }
+
+  const { data, error } = await client
+    .rpc('confirm_beneficiary_registration_renewal', {
+      p_renewal_id: renewal.id,
+      p_registration_proof: signed.registration,
+      p_public_encryption_key: signed.registration.publicEncryptionKey,
+      p_public_key_fingerprint: signed.registration.publicKeyFingerprint,
+    })
+    .abortSignal(signal);
+  signal.throwIfAborted();
+  if (isMissingRenewalMigrationError(error)) {
+    throw new Error(
+      'Registration renewal requires the Phase 6.2B Supabase migration (supabase/proposals/phase_6_2b_registration_renewal.sql).'
+    );
+  }
+  if (error) {
+    throw new Error(error.message || 'Could not confirm registration renewal.');
+  }
+
+  const returned = data as (RegistrationRow & { previous_enrollment_generation?: string }) | null;
+  if (!returned) {
+    throw new Error('Could not confirm the renewed registration record.');
+  }
+  checkRowScope(returned, scope);
+  if (
+    returned.enrollment_generation !== renewal.pending_enrollment_generation ||
+    returned.previous_enrollment_generation !== renewal.previous_enrollment_generation
+  ) {
+    throw new Error('The returned renewal generation did not match the pending renewal.');
+  }
+
+  const current = await readRegistrationState(client, scope, signal);
+  if (!current || current.enrollment_generation !== renewal.pending_enrollment_generation) {
+    throw new Error('Could not verify the saved renewed registration.');
+  }
+  const stored = await verifyStoredRegistration(current, expected);
+  if (!stored || registrationDigest(stored.registration) !== registrationDigest(signed.registration)) {
+    throw new Error('The saved renewed registration does not match the confirmed proof.');
+  }
+
+  return {
+    registration: stored.registration,
+    previousEnrollmentGeneration: renewal.previous_enrollment_generation,
+    newEnrollmentGeneration: renewal.pending_enrollment_generation,
+  };
+}

@@ -351,3 +351,30 @@ test('gracefully preserves legacy and encrypted vaults when Phase 5.5C table is 
   assert.equal(bundle.assets[0].title, 'Legacy item');
   assert.equal(bundle.assets[0].encryptionVersion, null);
 });
+
+test('retireReleaseGeneration sends an owner-signed EIP-712 retirement request', async () => {
+  const { retireReleaseGeneration } = await import('../src/services/releaseService.ts');
+  const received = [];
+  const res = await retireReleaseGeneration({
+    releaseBaseUrl: 'http://127.0.0.1:8787',
+    chainId: 31337,
+    contractAddress: AEVUM_VAULT_DEFAULT_ADDRESS,
+    vaultId,
+    onChainVaultId,
+    ownerWallet: ownerWallet.address,
+    enrollmentGeneration,
+    signTypedData: (payload) =>
+      signWith(ownerWallet)({ domain: payload.domain, types: payload.types, message: payload.message }),
+    signal: new AbortController().signal,
+    fetcher: async (url, init) => {
+      assert.equal(url, 'http://127.0.0.1:8787/v1/retire-generation');
+      received.push(JSON.parse(init.body));
+      return Response.json({ retired: 2 });
+    },
+  });
+  assert.equal(res.retired, 2);
+  assert.equal(received.length, 1);
+  assert.equal(received[0].vaultId, vaultId.toLowerCase());
+  assert.equal(received[0].enrollmentGeneration, enrollmentGeneration.toLowerCase());
+  assert.match(received[0].signature, /^0x[\da-fA-F]{130}$/);
+});

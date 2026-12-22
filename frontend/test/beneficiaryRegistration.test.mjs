@@ -7,8 +7,16 @@ import { createEnrollmentInvitation, currentUnixTime, INVITATION_LIFETIME_SECOND
 import { createEnrollmentRecoveryKit, verifyEnrollmentRecoveryKit } from '../src/services/enrollmentRecoveryKit.ts';
 import { createBeneficiaryRegistration, readRegistrationFile, requireCurrentRegistration, verifySignedRegistration } from '../src/services/beneficiaryRegistration.ts';
 import { deriveOnChainVaultId } from '../src/services/contractService.ts';
-import { requireUnchangedDesignation } from '../src/services/enrollmentWallet.ts';
-import { persistRegistration, readRegistrationState, requireRegistrationContext, verifyStoredRegistration } from '../src/services/registrationPersistence.ts';
+import {
+  classifyEnrollmentError, EnrollmentVerificationError, readEnrollmentVault, requireUnchangedDesignation,
+} from '../src/services/enrollmentWallet.ts';
+import {
+  cancelRegistrationRenewal, confirmRegistrationRenewal, persistRegistration, readPendingRenewal,
+  readRegistrationState, requireRegistrationContext, requireRenewalRegistrationContext,
+  startRegistrationRenewal, verifyStoredRegistration,
+} from '../src/services/registrationPersistence.ts';
+import { Interface } from 'ethers';
+import { AEVUM_VAULT_ABI } from '../src/contracts/aevumVault.ts';
 
 const owner = Wallet.createRandom();
 const beneficiary = Wallet.createRandom();
@@ -188,4 +196,272 @@ test('denies unauthorized, cancelled and superseded writes before modifying anyt
   db.mutate({ enrollment_generation: crypto.randomUUID() });
   await assert.rejects(persist(db), /superseded/);
   assert.equal(db.patches.length, 0);
+});
+
+test('distinguishes checkpoint beyond chain height, hash mismatch, RPC failure, and recovered vault', async () => {
+  const vaultAbi = new Interface(AEVUM_VAULT_ABI);
+  const behindChain = {
+    request: async ({ method, params }) => {
+      if (method === 'eth_getBlockByNumber' && params[0] === 'latest') {
+        return { number: toQuantity(3), hash: id('new chain block 3') };
+      }
+      assert.fail(`Should not query missing future block ${params[0]}`);
+    },
+  };
+  await assert.rejects(
+    requireUnchangedDesignation(behindChain, invitation),
+    (err) => {
+      assert.ok(err instanceof EnrollmentVerificationError);
+      assert.equal(err.code, 'checkpoint-unavailable');
+      assert.match(err.message, /block 17.*block 3/i);
+      assert.match(err.message, /not been cleared/i);
+      const classified = classifyEnrollmentError(err);
+      assert.equal(classified.title, 'Historical enrollment checkpoint unavailable');
+      assert.equal(classified.canRenew, true);
+      return true;
+    }
+  );
+
+  const hashMismatch = {
+    request: async ({ method, params }) => {
+      if (method === 'eth_getBlockByNumber') {
+        return params[0] === 'latest'
+          ? { number: toQuantity(20), hash: id('latest') }
+          : { number: toQuantity(17), hash: id('reorged block 17') };
+      }
+      return [];
+    },
+  };
+  await assert.rejects(
+    requireUnchangedDesignation(hashMismatch, invitation),
+    (err) => {
+      assert.ok(err instanceof EnrollmentVerificationError);
+      assert.equal(err.code, 'checkpoint-hash-mismatch');
+      assert.equal(classifyEnrollmentError(err).canRenew, true);
+      return true;
+    }
+  );
+
+  const rpcDown = {
+    request: async () => {
+      throw new Error('ECONNREFUSED 127.0.0.1:8545');
+    },
+  };
+  await assert.rejects(
+    requireUnchangedDesignation(rpcDown, invitation),
+    (err) => {
+      assert.ok(err instanceof EnrollmentVerificationError);
+      assert.equal(err.code, 'rpc-unavailable');
+      assert.doesNotMatch(err.message, /hardhat reset/i);
+      const classified = classifyEnrollmentError(err);
+      assert.equal(classified.title, 'Network or RPC temporarily unavailable');
+      assert.equal(classified.canRenew, false);
+      return true;
+    }
+  );
+
+  const prunedBlock = {
+    request: async ({ method, params }) => {
+      if (method === 'eth_getBlockByNumber') {
+        return params[0] === 'latest'
+          ? { number: toQuantity(20), hash: id('latest') }
+          : null;
+      }
+      return [];
+    },
+  };
+  await assert.rejects(
+    requireUnchangedDesignation(prunedBlock, invitation),
+    (err) => err instanceof EnrollmentVerificationError && err.code === 'checkpoint-unavailable'
+  );
+
+  const recoveredProvider = {
+    request: async ({ method, params }) => {
+      if (method === 'eth_chainId') return toQuantity(31337);
+      if (method === 'eth_call') {
+        const { name } = vaultAbi.parseTransaction({ data: params[0].data });
+        const result = {
+          getVault: [[owner.address, 1, true, beneficiary.address, 1, 100, 100, 250]],
+          getVaultStatus: [3],
+          getDeadlines: [101, 201],
+        };
+        return vaultAbi.encodeFunctionResult(name, result[name]);
+      }
+      throw new Error(`Unexpected ${method}`);
+    },
+  };
+  await assert.rejects(
+    readEnrollmentVault(recoveredProvider, vault),
+    (err) => {
+      assert.ok(err instanceof EnrollmentVerificationError);
+      assert.equal(err.code, 'vault-recovered');
+      assert.equal(classifyEnrollmentError(err).canRenew, false);
+      return true;
+    }
+  );
+
+  assert.equal(classifyEnrollmentError(new Error('The beneficiary registration signature is invalid.')).code, 'invalid-registration-proof');
+  assert.equal(classifyEnrollmentError(new Error('Connect your verified owner wallet.')).code, 'wallet-mismatch');
+});
+
+test('supports two-stage renewal reusing the same recovery kit and blocks replay, wrong wallet, and conflicts', async () => {
+  const newGen = crypto.randomUUID();
+  const renewalId = crypto.randomUUID();
+  const renewalNow = currentUnixTime();
+  const freshInvitation = await createEnrollmentInvitation(
+    vault,
+    sign(owner),
+    renewalNow,
+    { enrollmentGeneration: newGen, designationBlock: 3, designationBlockHash: id('new chain block 3') }
+  );
+  // Reuse the EXACT existing verified recovery kit without generating a new keypair.
+  const reusedKitVerified = await verifyEnrollmentRecoveryKit(JSON.stringify(kit), passphrase, freshInvitation);
+  assert.equal(reusedKitVerified.manifest.publicKeyFingerprint, registration.publicKeyFingerprint);
+  const renewedRegistration = await createBeneficiaryRegistration(
+    freshInvitation,
+    reusedKitVerified,
+    sign(beneficiary),
+    renewalNow
+  );
+  assert.equal(renewedRegistration.publicKeyFingerprint, registration.publicKeyFingerprint);
+  assert.notEqual(renewedRegistration.invitation.enrollmentGeneration, registration.invitation.enrollmentGeneration);
+
+  let benRow = {
+    id: scope.beneficiaryId,
+    owner_id: scope.ownerId,
+    vault_id: scope.vaultId,
+    wallet_address: beneficiary.address.toLowerCase(),
+    enrollment_generation: designation.enrollmentGeneration,
+    registration_proof: registration,
+    public_encryption_key: registration.publicEncryptionKey,
+    public_key_fingerprint: registration.publicKeyFingerprint,
+    encryption_key_version: 1,
+    encryption_key_registered_at: new Date(now * 1000).toISOString(),
+  };
+  let renewalRow = null;
+  let forceConflict = false;
+  let failConfirm = false;
+
+  const client = createClient('https://renewal.synthetic.invalid', 'synthetic', {
+    accessToken: async () => 'synthetic',
+    global: {
+      fetch: async (url, options) => {
+        const { pathname } = new URL(url);
+        const body = options.body ? JSON.parse(options.body) : null;
+        if (pathname.endsWith('/beneficiary_registration_renewals')) {
+          return Response.json(renewalRow && renewalRow.status === 'pending' ? [renewalRow] : []);
+        }
+        if (pathname.endsWith('/vault_beneficiaries')) {
+          return Response.json([benRow]);
+        }
+        if (pathname.endsWith('/rpc/start_beneficiary_registration_renewal')) {
+          if (renewalRow && renewalRow.status === 'pending') {
+            return Response.json({ message: 'A registration renewal is already pending for this beneficiary' }, { status: 400 });
+          }
+          renewalRow = {
+            id: renewalId,
+            owner_id: scope.ownerId,
+            vault_id: scope.vaultId,
+            beneficiary_id: scope.beneficiaryId,
+            previous_enrollment_generation: benRow.enrollment_generation,
+            pending_enrollment_generation: newGen,
+            beneficiary_wallet: beneficiary.address.toLowerCase(),
+            status: 'pending',
+            created_at: new Date().toISOString(),
+            expires_at: new Date(Date.now() + 7 * 86400_000).toISOString(),
+          };
+          return Response.json(renewalRow);
+        }
+        if (pathname.endsWith('/rpc/cancel_beneficiary_registration_renewal')) {
+          if (renewalRow && renewalRow.id === body.p_renewal_id && renewalRow.status === 'pending') {
+            renewalRow = { ...renewalRow, status: 'cancelled' };
+            return Response.json(true);
+          }
+          return Response.json(false);
+        }
+        if (pathname.endsWith('/rpc/confirm_beneficiary_registration_renewal')) {
+          if (failConfirm) {
+            return Response.json({ message: 'Simulated database error' }, { status: 500 });
+          }
+          if (forceConflict || !renewalRow || renewalRow.status !== 'pending') {
+            return Response.json({ message: 'The beneficiary registration changed while renewal was pending.' }, { status: 409 });
+          }
+          const prevGen = benRow.enrollment_generation;
+          benRow = {
+            ...benRow,
+            enrollment_generation: renewalRow.pending_enrollment_generation,
+            registration_proof: body.p_registration_proof,
+            public_encryption_key: body.p_public_encryption_key,
+            public_key_fingerprint: body.p_public_key_fingerprint,
+            encryption_key_registered_at: new Date().toISOString(),
+          };
+          renewalRow = { ...renewalRow, status: 'confirmed' };
+          return Response.json({
+            renewal_id: renewalRow.id,
+            previous_enrollment_generation: prevGen,
+            ...benRow,
+          });
+        }
+        return Response.json([]);
+      },
+    },
+  });
+
+  // Start renewal -> existing registration remains intact
+  const started = await startRegistrationRenewal(client, scope, new AbortController().signal);
+  assert.equal(started.pending_enrollment_generation, newGen);
+  assert.equal(benRow.enrollment_generation, designation.enrollmentGeneration);
+
+  // Concurrent start is rejected
+  await assert.rejects(startRegistrationRenewal(client, scope, new AbortController().signal), /already pending/);
+
+  // Replaying the old registration against the pending renewal is rejected
+  assert.throws(
+    () => requireRenewalRegistrationContext(registration, vault, started),
+    /previous enrollment generation/i
+  );
+
+  // Wrong owner or beneficiary wallet is rejected
+  assert.throws(
+    () => requireRenewalRegistrationContext(renewedRegistration, { ...vault, owner: stranger.address }, started),
+    /different vault or wallet/i
+  );
+  assert.throws(
+    () => requireRenewalRegistrationContext(renewedRegistration, { ...vault, beneficiary: stranger.address }, started),
+    /different vault or wallet/i
+  );
+
+  // Cancelled renewal leaves existing registration untouched
+  assert.equal(await cancelRegistrationRenewal(client, started.id, new AbortController().signal), true);
+  assert.equal(benRow.enrollment_generation, designation.enrollmentGeneration);
+  assert.equal(benRow.registration_proof, registration);
+  assert.equal((await readPendingRenewal(client, scope, new AbortController().signal)).renewal, null);
+
+  // Restart renewal; failed confirm preserves existing registration
+  const restarted = await startRegistrationRenewal(client, scope, new AbortController().signal);
+  failConfirm = true;
+  await assert.rejects(
+    confirmRegistrationRenewal(client, scope, vault, restarted, renewedRegistration, new AbortController().signal),
+    /Simulated database error/
+  );
+  assert.equal(benRow.enrollment_generation, designation.enrollmentGeneration);
+  failConfirm = false;
+
+  // Conflicting renewal is rejected
+  forceConflict = true;
+  await assert.rejects(
+    confirmRegistrationRenewal(client, scope, vault, restarted, renewedRegistration, new AbortController().signal),
+    /changed while renewal was pending/
+  );
+  forceConflict = false;
+
+  // Valid confirmation atomically rotates generation and retains public key fingerprint
+  const confirmed = await confirmRegistrationRenewal(
+    client, scope, vault, restarted, renewedRegistration, new AbortController().signal
+  );
+  assert.equal(confirmed.previousEnrollmentGeneration, designation.enrollmentGeneration);
+  assert.equal(confirmed.newEnrollmentGeneration, newGen);
+  assert.equal(confirmed.registration.publicKeyFingerprint, registration.publicKeyFingerprint);
+  assert.equal(benRow.enrollment_generation, newGen);
+  assert.equal((await readPendingRenewal(client, scope, new AbortController().signal)).renewal, null);
 });

@@ -1,4 +1,4 @@
-import { getAddress, verifyTypedData } from 'ethers';
+import { getAddress, id as keccakId, verifyTypedData } from 'ethers';
 import {
   BENEFICIARY_ACCOUNT_LINK_TYPES,
   DEFAULT_HARDHAT_CONFIRMATIONS,
@@ -37,6 +37,7 @@ import {
   ReleaseAuthError,
   assertApprovedContract,
   verifyActiveOwnerDesignation,
+  verifyActiveVaultOwner,
   verifyCheckpointAndUnchangedBeneficiary,
   verifyFinalizedClaimOnChain,
   verifyFinalizedRecoveryClaim,
@@ -342,6 +343,13 @@ export function createReleaseService(config: ReleaseServiceConfig) {
     if (typeof rawBody.issuedAt !== 'number' || !Number.isSafeInteger(rawBody.issuedAt)) {
       throw new ReleaseAuthError(400, 'invalid_request', 'Invalid retirement timestamp.');
     }
+    const currentTime = now();
+    if (rawBody.issuedAt > currentTime + 30 || currentTime - rawBody.issuedAt > 300) {
+      throw new ReleaseAuthError(401, 'request_expired', 'Generation retirement request is expired or dated in the future.');
+    }
+    if (onChainVaultId !== keccakId(vaultId).toLowerCase()) {
+      throw new ReleaseAuthError(400, 'vault_mismatch', 'On-chain vault identifier does not match vault ID.');
+    }
     if (typeof rawBody.signature !== 'string' || !/^0x[\da-fA-F]{130}$/.test(rawBody.signature)) {
       throw new ReleaseAuthError(401, 'invalid_owner_signature', 'Invalid owner signature.');
     }
@@ -354,15 +362,26 @@ export function createReleaseService(config: ReleaseServiceConfig) {
         { name: 'issuedAt', type: 'uint64' },
       ],
     };
-    const signer = verifyTypedData(
-      releaseDomain(chainId, contractAddress),
-      types,
-      { vaultId, onChainVaultId, owner, enrollmentGeneration, issuedAt: rawBody.issuedAt },
-      rawBody.signature
-    );
+    let signer: string;
+    try {
+      signer = verifyTypedData(
+        releaseDomain(chainId, contractAddress),
+        types,
+        { vaultId, onChainVaultId, owner, enrollmentGeneration, issuedAt: rawBody.issuedAt },
+        rawBody.signature
+      );
+    } catch {
+      throw new ReleaseAuthError(401, 'invalid_owner_signature', 'Invalid owner signature.');
+    }
     if (getAddress(signer) !== owner) {
       throw new ReleaseAuthError(401, 'invalid_owner_signature', 'Invalid owner signature.');
     }
+    await verifyActiveVaultOwner(config.rpc, {
+      chainId,
+      contractAddress,
+      onChainVaultId,
+      owner,
+    });
     const retired = await config.store.retireGeneration(vaultId, enrollmentGeneration);
     return { retired };
   }

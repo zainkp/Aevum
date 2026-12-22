@@ -3,6 +3,7 @@ import {
   ArrowLeft,
   FileText,
   Info,
+  ShieldCheck,
   UploadCloud,
 } from 'lucide-react';
 import { useLayoutEffect, useRef, useState, type ChangeEvent, type DragEvent } from 'react';
@@ -88,15 +89,16 @@ function AssetForm({ existingAsset }: { existingAsset?: VaultAsset }) {
     };
   }, [writer]);
   const [instruction, setInstruction] = useState(existingAsset?.note ?? '');
-  const [shareWithMeera, setShareWithMeera] = useState(
-    existingAsset ? existingAsset.sharedWithMeera : true
-  );
+  const shareWithBeneficiary = existingAsset ? existingAsset.sharedWithMeera : true;
   const [beneficiaryLabel, setBeneficiaryLabel] = useState(existingAsset?.beneficiaryLabel ?? '');
   const [showTitleError, setShowTitleError] = useState(false);
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const beneficiaryName = beneficiary?.name ?? 'your beneficiary';
   const beneficiaryFirstName = beneficiary ? beneficiaryName.split(' ')[0] : 'your beneficiary';
+  const enrollmentComplete = Boolean(
+    beneficiary?.walletAddress && beneficiary.hasRegisteredEncryptionKey
+  );
   const selectedCategoryMeta = ASSET_CATEGORY_MAP[category];
 
   function chooseFile(files: FileList | null) {
@@ -126,8 +128,8 @@ function AssetForm({ existingAsset }: { existingAsset?: VaultAsset }) {
       updateAsset(existingAsset.id, {
         title: title.trim(), category, description: description.trim(),
         file: mode === 'upload' ? attachedFile : undefined,
-        note: instruction.trim(), sharedWithMeera: shareWithMeera,
-        beneficiaryLabel: shareWithMeera ? beneficiaryLabel.trim() : '',
+        note: instruction.trim(), sharedWithMeera: existingAsset.sharedWithMeera,
+        beneficiaryLabel: existingAsset.sharedWithMeera ? beneficiaryLabel.trim() : '',
         isDraft,
       });
       navigate('/vault');
@@ -137,10 +139,10 @@ function AssetForm({ existingAsset }: { existingAsset?: VaultAsset }) {
     saving.current = true;
     setSaveError('');
     try {
-      const trimmedBeneficiaryLabel = shareWithMeera ? beneficiaryLabel.trim() : '';
+      const trimmedBeneficiaryLabel = beneficiaryLabel.trim();
       const result = await writer.save(retry ? null : {
         title, category, description, mode, file: mode === 'upload' ? file : undefined,
-        note: instruction, shareWithBeneficiary: shareWithMeera,
+        note: instruction, shareWithBeneficiary: true,
         ...(trimmedBeneficiaryLabel ? { beneficiaryLabel: trimmedBeneficiaryLabel } : {}),
         isDraft,
       }, next => { if (mounted.current) setStage(next); });
@@ -418,40 +420,53 @@ function AssetForm({ existingAsset }: { existingAsset?: VaultAsset }) {
               </div>
             </div>
 
-            {/* Sharing Card */}
+            {/* Inheritance Card */}
             <div className="bg-surface border border-border rounded-card p-6 sm:p-card shadow-card flex flex-col gap-md">
-              <div className="flex items-start justify-between gap-4">
-                <div>
+              <div className="flex items-start gap-3">
+                <span className="w-9 h-9 rounded-control bg-sage-tint/70 text-sage-deep flex items-center justify-center shrink-0">
+                  <ShieldCheck className="w-5 h-5" strokeWidth={1.75} />
+                </span>
+                <div className="min-w-0">
                   <h2 className="font-body text-card-title text-ink">
-                    Share with {beneficiaryName} after a recovery
+                    {existingAsset
+                      ? existingAsset.sharedWithMeera
+                        ? `Included for ${beneficiaryName} after recovery`
+                        : 'Private legacy asset'
+                      : 'Beneficiary inheritance'}
                   </h2>
-                  <p className="font-body text-body text-ink-secondary mt-1">
-                    {existingAsset ? 'This is a legacy, unencrypted entry.' : shareWithMeera
-                      ? 'Sharing preference saved with the asset. Beneficiary encryption is pending key enrollment. Only you can decrypt it.'
-                      : 'Only you can decrypt this asset.'}
+                  <p className="font-body text-body text-ink-secondary mt-1 text-pretty">
+                    {existingAsset
+                      ? existingAsset.sharedWithMeera
+                        ? 'This is a legacy, unencrypted entry. Its existing sharing preference is preserved.'
+                        : 'This is a legacy, unencrypted private entry. Editing it will not change its sharing setting.'
+                      : `Finalized assets become accessible to ${beneficiaryName} only after an authorized, finalized recovery. Drafts remain excluded from recovery until finalized.`}
                   </p>
                 </div>
-
-                <button
-                  type="button"
-                  role="switch"
-                  aria-checked={shareWithMeera}
-                  aria-label={`Share with ${beneficiaryName} after a recovery`}
-                  onClick={() => setShareWithMeera(!shareWithMeera)}
-                  className={`relative inline-flex h-7 w-12 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-state-change ease-state-change focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage focus-visible:ring-offset-2 ${
-                    shareWithMeera ? 'bg-sage' : 'bg-border'
-                  }`}
-                >
-                  <span
-                    aria-hidden="true"
-                    className={`pointer-events-none inline-block h-6 w-6 transform rounded-full bg-surface shadow transition duration-state-change ease-state-change ${
-                      shareWithMeera ? 'translate-x-5' : 'translate-x-0'
-                    }`}
-                  />
-                </button>
               </div>
 
-              {shareWithMeera && (
+              {!existingAsset && !enrollmentComplete && (
+                <div
+                  role="status"
+                  className="p-3.5 rounded-control bg-amber-tint/40 border border-amber/40 flex items-start gap-2.5"
+                >
+                  <AlertCircle className="w-4 h-4 text-amber shrink-0 mt-0.5" strokeWidth={1.75} />
+                  <p className="font-body text-label text-ink-secondary text-pretty">
+                    {!beneficiary
+                      ? 'Beneficiary enrollment pending. Add a beneficiary and complete key enrollment before conditional recovery keys can be synchronized. Until then, only you can decrypt this asset. '
+                      : !beneficiary.walletAddress
+                        ? `Beneficiary enrollment pending. Designate ${beneficiaryName}’s wallet and complete key enrollment before conditional recovery keys can be synchronized. Until then, only you can decrypt this asset. `
+                        : `Beneficiary key enrollment pending. ${beneficiaryName} must complete recovery-kit verification and public key registration before conditional recovery keys can be synchronized. Until then, only you can decrypt this asset. `}
+                    <Link
+                      to="/beneficiaries"
+                      className="font-label text-label text-ink underline underline-offset-4 hover:text-sage-deep"
+                    >
+                      Manage beneficiaries
+                    </Link>
+                  </p>
+                </div>
+              )}
+
+              {shareWithBeneficiary && (
                 <div className="flex flex-col gap-sm pt-2 border-t border-border/70">
                   <div className="flex items-baseline justify-between gap-2">
                     <label htmlFor="asset-beneficiary-label" className="font-label text-label text-ink">

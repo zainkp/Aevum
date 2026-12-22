@@ -45,6 +45,7 @@ export interface Beneficiary {
   status: BeneficiaryStatus;
   walletAddress?: string | null;
   isSyncedOnChain?: boolean;
+  hasRegisteredEncryptionKey?: boolean;
 }
 
 export type OnChainVaultStatus = 'Active' | 'GracePeriod' | 'RecoveryEligible' | 'Recovered';
