@@ -12,3 +12,9 @@ cache/
 coverage/
 typechain-types/
 .DS_Store
+
+# Local secrets, recovery kits, registration receipts, and release stores
+*.pem
+release-store*.json
+*recovery-kit*.json
+*beneficiary-registration*.json

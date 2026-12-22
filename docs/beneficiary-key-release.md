@@ -41,29 +41,47 @@ For the current audit, run `node --test frontend/test/crypto.test.mjs frontend/t
 
 Once a release service exists, test against a disposable deployment. Give the beneficiary a valid kit and a copied sealed envelope. Verify that it stays closed while the vault is active, during grace, at the exact deadline, and while recovery is merely eligible or the claim remains unfinalized. Repeat after a last-minute check-in, after changing the beneficiary away and back, and against a wrong deployment, a retired generation and swapped asset data. Then finalize a legitimate claim and verify that only the designated wallet with the matching kit can open the asset. Interrupt synchronization, retry it and confirm one current envelope and uninterrupted owner access. Before rollout, test release-key restoration and a chain or custodian outage so an unavailable dependency fails closed and recovery can resume.
 
-## Local-demo Phase 5.5C implementation
+## Implemented MVP (Phases 5.5C, 6.1 & 6.2)
 
-A local-demo implementation is now available for disposable Hardhat (`31337`) testing while keeping hosted Supabase changes, paid KMS/HSM infrastructure, and the Phase 6.1 `/recover` portal separate:
+The end-to-end local MVP is implemented and verified against Hardhat Local (`31337`) and hosted Supabase:
 
-- **Wire contract & AAD**: [shared/releaseContract.mts](../shared/releaseContract.mts) defines `SealedEnvelopePayload`, `OwnerReleaseAuthorization`, `KeyReleaseRequest`, `KeyReleaseResponse`, EIP-712 payloads, canonical envelope hashing, and context-bound AAD/OAEP labels (`chainId`, `contractAddress`, `onChainVaultId`, `vaultId`, `assetId`, `owner`, `beneficiary`, `publicKeyFingerprint`, `enrollmentGeneration`, `registrationDigest`, `releaseKeyId`, `releaseKeyFingerprint`).
+- **Wire contract & AAD**: [shared/releaseContract.mts](../shared/releaseContract.mts) defines `SealedEnvelopePayload`, `OwnerReleaseAuthorization`, `KeyReleaseRequest`, `KeyReleaseResponse`, `RecoveryManifestRequest`, `BeneficiaryAccountLinkProof`, EIP-712 payloads, canonical envelope hashing, and context-bound AAD/OAEP labels (`chainId`, `contractAddress`, `onChainVaultId`, `vaultId`, `assetId`, `owner`, `beneficiary`, `publicKeyFingerprint`, `enrollmentGeneration`, `registrationDigest`, `releaseKeyId`, `releaseKeyFingerprint`).
 - **Client sealing & opening**: [frontend/src/crypto/releaseEnvelope.ts](../frontend/src/crypto/releaseEnvelope.ts) seals the beneficiary RSA-OAEP-3072-wrapped DEK in memory under a fresh 256-bit AES-GCM outer key and wraps only the outer key under the release service's RSA-OAEP-3072 public key. The raw beneficiary-wrapped DEK is never persisted in `assets`, `asset_release_envelopes`, logs, or exports.
-- **Local release service**: `backend/src/` (`keyStore.ts`, `chainVerifier.ts`, `releaseStore.ts`, `releaseService.ts`, `httpHandler.ts`, `server.ts`, `keygen.ts`) loads its RSA-OAEP-3072 private key strictly from a file or environment secret **outside the repository, frontend, and database**. It verifies the claimant's EIP-712 `KeyReleaseRequest` (TTL + single-use nonce), the Phase 5.5B registration receipt, live on-chain `AevumVault` ownership/beneficiary/recovered state, zero `BeneficiaryUpdated` events since `designationBlock`, and an explicit Hardhat confirmation policy (`confirmations = latestBlock - claimBlock + 1 >= 3`, configurable via `AEVUM_RELEASE_CONFIRMATIONS >= 2`).
-- **Frontend integration & local SQL proposal**: [frontend/src/services/releaseService.ts](../frontend/src/services/releaseService.ts), [frontend/src/context/releaseSync.ts](../frontend/src/context/releaseSync.ts), and [frontend/src/components/SharedKeySyncAction.tsx](../frontend/src/components/SharedKeySyncAction.tsx) synchronize existing and newly created shared non-draft encrypted assets with idempotent retries (`Key pending` remains until durably saved). [supabase/proposals/phase_5_5c_key_release.sql](../supabase/proposals/phase_5_5c_key_release.sql) and [supabase/tests/Aevum_55C_verify.sql](../supabase/tests/Aevum_55C_verify.sql) define the local-fixture migration and verification query.
+- **Local release service**: `backend/src/` (`keyStore.ts`, `chainVerifier.ts`, `releaseStore.ts`, `releaseService.ts`, `httpHandler.ts`, `server.ts`, `keygen.ts`) loads its RSA-OAEP-3072 private key strictly from a file or environment secret **outside the repository, frontend, and database**. It verifies the claimant's EIP-712 `KeyReleaseRequest` (TTL + single-use nonce), the Phase 5.5B registration receipt, live on-chain `AevumVault` ownership/beneficiary/recovered state, zero `BeneficiaryUpdated` events since `designationBlock`, and an explicit Hardhat confirmation policy (`confirmations = latestBlock - claimBlock + 1 >= 3`, configurable via `AEVUM_RELEASE_CONFIRMATIONS >= 2`). `POST /v1/retire-generation` enforces current on-chain vault ownership, unrecovered vault state, `keccak256(vaultId)` binding, and a fresh `issuedAt` window.
+- **Owner & beneficiary UI**:
+  - **Add Asset** ([AddAssetPage.tsx](../frontend/src/pages/AddAssetPage.tsx)) automatically enables inheritance intent for newly created finalized assets, shows accurate pending-enrollment warnings, retains the optional unencrypted display label and privacy disclosure, keeps encrypted drafts excluded from recovery, and leaves existing private legacy assets untouched.
+  - **Beneficiaries** ([BeneficiariesPage.tsx](../frontend/src/pages/BeneficiariesPage.tsx), [BeneficiaryRegistrationAction.tsx](../frontend/src/components/BeneficiaryRegistrationAction.tsx), [SharedKeySyncAction.tsx](../frontend/src/components/SharedKeySyncAction.tsx)) provides typed checkpoint/RPC/wallet error diagnostics, key synchronization with idempotent retries, and a proposed two-stage renewal flow (pending [phase_6_2b_registration_renewal.sql](../supabase/proposals/phase_6_2b_registration_renewal.sql)).
+  - **Inheritance & Recovery Portal** ([InheritancePage.tsx](../frontend/src/pages/InheritancePage.tsx), [RecoveryPortalPage.tsx](../frontend/src/pages/RecoveryPortalPage.tsx)) link the beneficiary account through the `beneficiary-account-link` Edge Function, list owner-grouped shared non-draft assets while hiding private/draft items, submit `initiateRecovery`, enforce 3-block finality, release outer keys, and decrypt/download original files locally.
+- **Database support**: [phase_5_5b_beneficiary_registration.sql](../supabase/proposals/phase_5_5b_beneficiary_registration.sql), [phase_5_5c_key_release.sql](../supabase/proposals/phase_5_5c_key_release.sql), [phase_6_2_inheritance.sql](../supabase/proposals/phase_6_2_inheritance.sql), and tracked migration [20261222194800_service_role_account_link_select.sql](../supabase/migrations/20261222194800_service_role_account_link_select.sql).
 
-### Local demo commands
+### Verified live local recovery results (2026-12-23)
 
-1. Generate the release private key outside the repository (e.g., `%LOCALAPPDATA%\aevum-demo\release-key.pem` on Windows or `~/.config/aevum-demo/release-key.pem` on Unix):
+- Live preflight verified on Hardhat `31337` (`0x5FbDB2315678afecb367f032d93F642f64180aa3`) and release backend `http://127.0.0.1:8787` (`confirmationsRequired: 3`, `local-demo-v1`):
+  - **4/4** active shared finalized assets (`1` `metadata_only` instruction + `3` `encrypted_ipfs` files) verified against the live vault, current enrollment generation, and checkpoint block hash with `0` subsequent `BeneficiaryUpdated` events.
+  - **2/2** obsolete release records from the previous Hardhat run were both marked `retired` in `release-store.json` and independently rejected by live checkpoint verification (`checkpoint_hash_mismatch`).
+- End-to-end live demonstration completed cleanly: beneficiary account link on `/inheritance`, Hardhat time advancement past `recoveryEligibleAt` (`+180d` check-in + `+30d` grace), on-chain `initiateRecovery` claim, `2` additional confirmation blocks (`3/3` finalized), conditional outer key release, local decryption, and file download using the beneficiary's existing recovery kit while private and draft assets remained inaccessible.
+
+### Reproducible MVP demonstration procedure
+
+1. **Generate the release key outside the repository** (once):
    - `npm run keygen --workspace backend -- --out "%LOCALAPPDATA%\aevum-demo\release-key.pem"`
-2. Start a local Hardhat node and deploy `AevumVault`:
-   - `npx hardhat node` (from `blockchain/`)
-   - `npm run deploy:local --workspace blockchain`
-3. Start the local release service (with the private key and store paths outside the repository):
-   - Set `AEVUM_RELEASE_PRIVATE_KEY_FILE=%LOCALAPPDATA%\aevum-demo\release-key.pem`, `AEVUM_RELEASE_STORE_FILE=%LOCALAPPDATA%\aevum-demo\release-store.json`, and run `npm run start --workspace backend`.
-4. Start the frontend with `VITE_RELEASE_SERVICE_URL=http://127.0.0.1:8787` in `frontend/.env` (`npm run dev --workspace frontend`).
+2. **Start local Hardhat & deploy `AevumVault`**:
+   - From `blockchain/`: `npx hardhat node`
+   - From repo root: `npm run deploy:local --workspace blockchain`
+3. **Start the local release backend** (with private key and store paths outside the repository):
+   - Set `AEVUM_RELEASE_PRIVATE_KEY_FILE=%LOCALAPPDATA%\aevum-demo\release-key.pem` and `AEVUM_RELEASE_STORE_FILE=%LOCALAPPDATA%\aevum-demo\release-store.json`, then run `npm run start --workspace backend`.
+4. **Start the frontend**:
+   - Configure `VITE_RELEASE_SERVICE_URL=http://127.0.0.1:8787` plus public Supabase settings in `frontend/.env` and run `npm run dev --workspace frontend`.
+5. **Owner setup**: Register vault on-chain in **Recovery Settings**, designate the beneficiary wallet on **Beneficiaries**, create a v2 enrollment invitation, import and confirm the beneficiary's signed registration JSON, add encrypted assets, unlock the vault, and run **Synchronize shared asset keys**.
+   - *After a Hardhat restart*: Rotate the beneficiary wallet temporarily via **Edit details** (without clicking **Sync to Smart Contract** while holding the temp wallet) and restore the real beneficiary wallet to trigger Phase 5.5B/5.5C/6.2 generation rotation, then re-issue a fresh v2 invitation and re-register using the **existing** recovery kit.
+6. **Beneficiary enrollment & linking**: Open `/enroll#invitation=...` with the designated wallet, generate or verify an existing `aevum-recovery-kit.json`, export `aevum-beneficiary-registration.json`, then sign in and click **Link inheritance** on `/inheritance` (confirm only shared non-draft assets appear).
+7. **Advance chain past recovery eligibility** (read `recoveryEligibleAt` from `getDeadlines(onChainVaultId)` first, then set next block timestamp strictly greater than `recoveryEligibleAt`):
+   - `evm_setNextBlockTimestamp` with `[<recoveryEligibleAt + 60>]`, then `evm_mine`.
+8. **Claim, confirm & decrypt**: On `/inheritance`, click **Check release status** → **Recovery eligible** → **Initiate recovery**, mine **2** additional blocks (`evm_mine` twice) for `3/3` confirmations, click **Check release status** → **Release ready**, unlock with the existing recovery kit and passphrase, and verify decrypted content and downloaded file bytes.
 
-### Remaining deployment requirements
+### Remaining production-deployment requirements
 
-- Apply and verify [phase_5_5b_beneficiary_registration.sql](../supabase/proposals/phase_5_5b_beneficiary_registration.sql) and [phase_5_5c_key_release.sql](../supabase/proposals/phase_5_5c_key_release.sql) to the target database and wire the release service to persistent Postgres storage.
-- Replace the local outside-repo PEM key with a dedicated non-exportable KMS/HSM key (MVP) or audited threshold custodians (production).
+- Baseline the Phase 1 DDL alongside the active Phase 5.5B/5.5C/6.2 proposals and reconcile manual migration history before using `supabase db push`.
+- Replace the local outside-repo PEM key and `release-store.json` with a dedicated non-exportable KMS/HSM key (MVP) or audited threshold custodians (production) backed by Postgres state.
 - Configure an approved non-local deployment registry in `frontend/src/contracts/aevumVault.ts` and a chain-specific finality policy (e.g., Ethereum PoS finalized checkpoint rather than a 3-block local confirmation count).
-- Build the Phase 6.1 beneficiary recovery portal (`/recover`).
+- Optionally adopt [phase_6_2b_registration_renewal.sql](../supabase/proposals/phase_6_2b_registration_renewal.sql) for non-destructive two-stage registration renewal.

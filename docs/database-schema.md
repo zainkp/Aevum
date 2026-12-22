@@ -1,33 +1,41 @@
 # Database Schema
 
-## Phase 5.2 migration history
+## Migration history
 
 **These migrations require the existing Phase 1 Supabase schema.** They alter
 existing tables and depend on earlier columns and owner-only policies. A fresh
 database needs a separate baseline. The repository does not contain the full
 Phase 1 DDL.
 
-The two changes were applied manually in Supabase. The repository copies preserve
-the supplied SQL in this order. The version IDs use the original files' UTC
-modification timestamps, which do not establish when the remote changes ran.
+These changes were applied manually in hosted Supabase. The repository copies
+preserve the applied SQL in order. The version IDs use UTC timestamps and do
+not guarantee the exact remote execution timestamp.
 
-| Order | Tracked file | Supplied source | Effect |
+| Order | Tracked file | Source / Phase | Effect |
 | --- | --- | --- | --- |
-| 1 | [20261214132535_aevum_52_encryption.sql](../supabase/migrations/20261214132535_aevum_52_encryption.sql) | `Aevum_52.sql` | Adds eight nullable columns and three validated check constraints |
-| 2 | [20261214132549_aevum_52_permissions.sql](../supabase/migrations/20261214132549_aevum_52_permissions.sql) | `Aevum_52_permissions.sql` | Revokes three table privileges from the two client roles |
+| 1 | [20261214132535_aevum_52_encryption.sql](../supabase/migrations/20261214132535_aevum_52_encryption.sql) | `Aevum_52.sql` (Phase 5.2) | Adds eight nullable columns and three validated check constraints |
+| 2 | [20261214132549_aevum_52_permissions.sql](../supabase/migrations/20261214132549_aevum_52_permissions.sql) | `Aevum_52_permissions.sql` (Phase 5.2) | Revokes three table privileges from `anon` and `authenticated` |
+| 3 | [20261222194800_service_role_account_link_select.sql](../supabase/migrations/20261222194800_service_role_account_link_select.sql) | Manual fix (Phase 6.2) | Grants column-level `SELECT` only to `service_role` on `profiles`, `vault_beneficiaries`, and `vaults` for `beneficiary-account-link` |
 
-**Before any future Supabase CLI database push**, compare both versions and
-the actual schema and grants with the remote migration history. Manual changes
-can bypass that history. Reconcile confirmed versions as already applied and
-investigate any drift before proceeding. Do not replay these scripts on the
-manually migrated project. The column additions are one-time operations.
+**Before any future Supabase CLI database push**, compare all tracked versions
+and the actual schema and grants with the remote migration history. Manual
+changes bypass CLI migration tracking. Reconcile confirmed versions as already
+applied (`supabase migration repair --status applied <version>`) and investigate
+any drift before proceeding. Do not replay one-time DDL scripts on the manually
+migrated project.
 See [Supabase migration history and reconciliation](https://supabase.com/docs/guides/deployment/database-migrations#diagnosing-and-fixing-sync-errors).
+
+### Proposals & live status
+
+- [phase_5_5b_beneficiary_registration.sql](../supabase/proposals/phase_5_5b_beneficiary_registration.sql), [phase_5_5c_key_release.sql](../supabase/proposals/phase_5_5c_key_release.sql), and [phase_6_2_inheritance.sql](../supabase/proposals/phase_6_2_inheritance.sql) are active in the hosted project used for the verified local MVP demo (keep them under `supabase/proposals/` until baselined alongside Phase 1 DDL).
+- [phase_6_2b_registration_renewal.sql](../supabase/proposals/phase_6_2b_registration_renewal.sql) and [phase_4_1_upload_rate_limit.sql](../supabase/proposals/phase_4_1_upload_rate_limit.sql) remain **unapplied** proposals for future hardening.
+- The `20261222194800_service_role_account_link_select.sql` grants are strictly column-level `SELECT` for `service_role` on the exact fields queried by `supabase/functions/beneficiary-account-link/handler.ts`, leaving `anon`, `authenticated`, and RLS policies unchanged.
 
 [Aevum_52_verify.sql](../supabase/tests/Aevum_52_verify.sql) is a separate
 read-only inspection query. It reports six table names, selected column types
 and nullability, named check constraints, RLS flags, policy counts and effective
 `TRUNCATE` privileges. It does not test policy predicates or check the effective
-`REFERENCES` and `TRIGGER` grants. No live results are recorded here.
+`REFERENCES` and `TRIGGER` grants.
 
 ## Existing tables and access
 
