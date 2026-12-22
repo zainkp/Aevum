@@ -280,4 +280,4 @@ A repository-wide license file has not yet been supplied. Reuse permissions need
 
 ---
 
-Built by [Muhammed Zain K P](https://github.com/zainkp) as an academic mini-project.
+Built by [Muhammed Zain K P](https://github.com/zainkp), [Hana Ibrahim Sheik](https://github.com/hanaibrahimmsheik) & Team as an academic mini-project.
