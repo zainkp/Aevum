@@ -16,6 +16,7 @@ import { Link } from 'react-router-dom';
 import { AppShell } from '../components/AppShell';
 import { BeneficiaryDialog } from '../components/BeneficiaryDialog';
 import { BeneficiaryRegistrationAction } from '../components/BeneficiaryRegistrationAction';
+import { ConfirmDialog } from '../components/ConfirmDialog';
 import { EnrollmentInvitationAction } from '../components/EnrollmentInvitationAction';
 import { SharedKeySyncAction } from '../components/SharedKeySyncAction';
 import { StatusPill } from '../components/StatusPill';
@@ -62,6 +63,9 @@ export function BeneficiariesPage() {
   const { address: connectedAddress, savedAddress, chainId: activeChainId } = useWallet();
 
   const [dialogOpen, setDialogOpen] = useState(false);
+  const [removeDialogOpen, setRemoveDialogOpen] = useState(false);
+  const [removingBeneficiary, setRemovingBeneficiary] = useState(false);
+  const [removeError, setRemoveError] = useState<string | null>(null);
   const [registrationRevision, setRegistrationRevision] = useState(0);
 
   // Empty-state inline form fields
@@ -292,6 +296,19 @@ export function BeneficiariesPage() {
       beneficiary.walletAddress &&
       onChainSnapshot.beneficiary.toLowerCase() !== beneficiary.walletAddress.toLowerCase()
   );
+  const handleConfirmRemove = async () => {
+    if (removingBeneficiary) return;
+    setRemoveError(null);
+    setRemovingBeneficiary(true);
+    const result = await removeBeneficiary();
+    setRemovingBeneficiary(false);
+    if (result.error) {
+      setRemoveError(result.error);
+      return;
+    }
+    setRemoveDialogOpen(false);
+  };
+
   const canSyncBeneficiary = Boolean(
     onChainVaultId &&
       beneficiary.walletAddress &&
@@ -377,8 +394,12 @@ export function BeneficiariesPage() {
 
               <button
                 type="button"
-                onClick={removeBeneficiary}
-                className="min-h-[44px] px-3 py-2 rounded-control font-label text-label text-ink inline-flex items-center gap-1.5 hover:bg-sunken transition-colors duration-state-change ease-state-change focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage"
+                disabled={removingBeneficiary}
+                onClick={() => {
+                  setRemoveError(null);
+                  setRemoveDialogOpen(true);
+                }}
+                className="min-h-[44px] px-3 py-2 rounded-control font-label text-label text-ink inline-flex items-center gap-1.5 hover:bg-sunken transition-colors duration-state-change ease-state-change focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage disabled:opacity-60"
               >
                 <Trash2 className="w-4 h-4 text-clay" strokeWidth={1.75} />
                 <span>Remove</span>
@@ -590,6 +611,47 @@ export function BeneficiariesPage() {
         initialData={beneficiary}
         onClose={() => setDialogOpen(false)}
         onSave={saveBeneficiary}
+      />
+
+      <ConfirmDialog
+        open={removeDialogOpen}
+        title="Remove beneficiary?"
+        description={`Are you sure you want to remove ${
+          beneficiary.name || (beneficiary.walletAddress ? formatShortAddress(beneficiary.walletAddress) : 'this beneficiary')
+        } from this vault?`}
+        details={
+          <>
+            <div className="flex flex-col gap-0.5">
+              <p className="font-body text-body-medium text-ink">{beneficiary.name}</p>
+              <p className="font-body text-caption text-ink-secondary">{beneficiary.email}</p>
+              {beneficiary.walletAddress && (
+                <p className="font-mono text-[12px] text-ink-secondary break-all">
+                  {beneficiary.walletAddress}
+                </p>
+              )}
+            </div>
+            <p className="pt-2 border-t border-border/70 font-body text-caption text-ink-secondary text-pretty">
+              This deletes their beneficiary record, public key registration, and any associated conditional key-release envelopes and inheritance account links. Your vault and encrypted assets are not deleted.
+              {onChainVaultId && beneficiary.walletAddress && (
+                <>
+                  {' '}
+                  Removing them here does not update the AevumVault smart contract; a separate on-chain transaction is required if you need to change or clear the designated wallet on-chain.
+                </>
+              )}
+            </p>
+          </>
+        }
+        cancelLabel="Cancel"
+        confirmLabel="Remove beneficiary"
+        confirmingLabel="Removing…"
+        tone="danger"
+        busy={removingBeneficiary}
+        error={removeError}
+        onCancel={() => {
+          setRemoveError(null);
+          setRemoveDialogOpen(false);
+        }}
+        onConfirm={() => void handleConfirmRemove()}
       />
     </AppShell>
   );

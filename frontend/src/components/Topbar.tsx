@@ -5,6 +5,7 @@ import {
   ChevronDown,
   Clock,
   LogOut,
+  Mail,
   Menu,
   Wallet,
 } from 'lucide-react';
@@ -12,6 +13,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { useEncryption } from '../context/EncryptionContext';
+import { ConfirmDialog } from './ConfirmDialog';
 import { VaultEncryptionControls } from './VaultEncryptionControls';
 import { useVault } from '../context/VaultContext';
 import { useWallet } from '../context/WalletContext';
@@ -41,6 +43,9 @@ export function Topbar({ title, onOpenMobileNav }: TopbarProps) {
   const [notifOpen, setNotifOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
   const [walletOpen, setWalletOpen] = useState(false);
+  const [disconnectDialogOpen, setDisconnectDialogOpen] = useState(false);
+  const [disconnecting, setDisconnecting] = useState(false);
+  const [disconnectError, setDisconnectError] = useState<string | null>(null);
   const [signingOut, setSigningOut] = useState(false);
   const [signOutError, setSignOutError] = useState<string | null>(null);
 
@@ -90,6 +95,19 @@ export function Topbar({ title, onOpenMobileNav }: TopbarProps) {
     }
     setProfileOpen(false);
     navigate('/login', { replace: true });
+  };
+
+  const handleConfirmDisconnect = async () => {
+    if (disconnecting) return;
+    setDisconnectError(null);
+    setDisconnecting(true);
+    const result = await disconnectWallet();
+    setDisconnecting(false);
+    if (result.error) {
+      setDisconnectError(result.error);
+      return;
+    }
+    setDisconnectDialogOpen(false);
   };
 
   const handleConnectClick = async () => {
@@ -208,10 +226,11 @@ export function Topbar({ title, onOpenMobileNav }: TopbarProps) {
               <button
                 type="button"
                 role="menuitem"
-                disabled={isConnecting}
+                disabled={isConnecting || disconnecting}
                 onClick={() => {
                   setWalletOpen(false);
-                  void disconnectWallet();
+                  setDisconnectError(null);
+                  setDisconnectDialogOpen(true);
                 }}
                 className="w-full min-h-[44px] px-2.5 py-2 rounded-control inline-flex items-center font-label text-label text-clay hover:bg-sunken transition-colors duration-state-change"
               >
@@ -330,7 +349,22 @@ export function Topbar({ title, onOpenMobileNav }: TopbarProps) {
                     {displayEmail}
                   </p>
                 )}
+                {profile?.pendingEmail && (
+                  <p className="font-body text-caption text-amber truncate mt-0.5">
+                    Pending: {profile.pendingEmail}
+                  </p>
+                )}
               </div>
+
+              <Link
+                to="/recovery#account-email"
+                role="menuitem"
+                onClick={() => setProfileOpen(false)}
+                className="w-full min-h-[44px] px-2.5 py-2 rounded-control inline-flex items-center gap-2.5 font-label text-label text-ink hover:bg-sunken transition-colors duration-state-change ease-state-change focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage"
+              >
+                <Mail className="w-4 h-4 text-ink-secondary" strokeWidth={1.75} />
+                <span>Change email address</span>
+              </Link>
 
               {signOutError && (
                 <p role="alert" className="px-2.5 py-1 font-label text-caption text-clay">
@@ -352,6 +386,33 @@ export function Topbar({ title, onOpenMobileNav }: TopbarProps) {
           )}
         </div>
       </div>
+
+      <ConfirmDialog
+        open={disconnectDialogOpen}
+        title="Disconnect wallet?"
+        description="Are you sure you want to disconnect your wallet from Aevum?"
+        details={
+          <>
+            {savedAddress && (
+              <p className="font-mono text-[12px] text-ink break-all">{savedAddress}</p>
+            )}
+            <p className="font-body text-caption text-ink-secondary text-pretty">
+              This clears the saved wallet link from your Aevum profile and vault record (if you have one). You will need to sign a verification message again to reconnect for on-chain actions or inheritance linking. It does not delete your vault, assets, or beneficiaries, change on-chain registrations, or revoke permissions in your browser wallet extension.
+            </p>
+          </>
+        }
+        cancelLabel="Cancel"
+        confirmLabel="Disconnect wallet"
+        confirmingLabel="Disconnecting…"
+        tone="danger"
+        busy={disconnecting}
+        error={disconnectError}
+        onCancel={() => {
+          setDisconnectError(null);
+          setDisconnectDialogOpen(false);
+        }}
+        onConfirm={() => void handleConfirmDisconnect()}
+      />
     </header>
   );
 }

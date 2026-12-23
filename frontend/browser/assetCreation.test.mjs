@@ -293,11 +293,17 @@ test('encrypted creation in a browser with isolated network boundaries', { timeo
     await page.locator('#ben-email-inline').fill('recipient@example.invalid');
     await page.locator('#ben-note-inline').fill('Private invitation text');
     await page.locator('main input[type=checkbox]').check();
-    for (const action of ['Send invitation', 'Resend invitation', 'Remove']) {
+    for (const action of ['Send invitation', 'Resend invitation']) {
       const saved = page.waitForResponse(r => new URL(r.url()).pathname === '/rest/v1/activity_events' && r.request().method() === 'POST');
       await click(action);
       await saved;
     }
+    await click('Remove');
+    const confirmDialog = page.getByRole('dialog', { name: 'Remove beneficiary?' });
+    await confirmDialog.waitFor();
+    const removed = page.waitForResponse(r => new URL(r.url()).pathname === '/rest/v1/activity_events' && r.request().method() === 'POST');
+    await confirmDialog.getByRole('button', { name: 'Remove beneficiary', exact: true }).click();
+    await removed;
     assert.deepEqual(events.slice(-3).map(e => e.title), [
       'Beneficiary invitation sent', 'Beneficiary invitation resent', 'Beneficiary removed',
     ]);

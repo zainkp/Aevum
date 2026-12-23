@@ -1,7 +1,10 @@
 import { AlertCircle, CheckCircle2, Clock, RefreshCw, ShieldCheck, Wallet } from 'lucide-react';
 import { useEffect, useState } from 'react';
+import { useLocation } from 'react-router-dom';
+import { AccountEmailCard } from '../components/AccountEmailCard';
 import { AppShell } from '../components/AppShell';
 import { CheckInTimeline } from '../components/CheckInTimeline';
+import { ConfirmDialog } from '../components/ConfirmDialog';
 import { VaultEncryptionControls } from '../components/VaultEncryptionControls';
 import { StatusPill, type StatusTone } from '../components/StatusPill';
 import {
@@ -41,6 +44,7 @@ function getSnapshotStatusPill(status: OnChainVaultStatus): {
 
 export function RecoverySettingsPage() {
   const currentDate = useCurrentDate();
+  const location = useLocation();
   const {
     beneficiary,
     checkedIn,
@@ -83,11 +87,33 @@ export function RecoverySettingsPage() {
   const [draftGrace, setDraftGrace] = useState<GracePeriodDays>(graceDays);
   const [savedNotice, setSavedNotice] = useState(false);
   const [isSwitchingNetwork, setIsSwitchingNetwork] = useState(false);
+  const [disconnectDialogOpen, setDisconnectDialogOpen] = useState(false);
+  const [disconnecting, setDisconnecting] = useState(false);
+  const [disconnectError, setDisconnectError] = useState<string | null>(null);
 
   useEffect(() => {
     setDraftInterval(intervalDays);
     setDraftGrace(graceDays);
   }, [intervalDays, graceDays]);
+
+  useEffect(() => {
+    if (location.hash === '#account-email') {
+      document.getElementById('account-email')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+  }, [location.hash]);
+
+  const handleConfirmDisconnect = async () => {
+    if (disconnecting) return;
+    setDisconnectError(null);
+    setDisconnecting(true);
+    const result = await disconnectWallet();
+    setDisconnecting(false);
+    if (result.error) {
+      setDisconnectError(result.error);
+      return;
+    }
+    setDisconnectDialogOpen(false);
+  };
 
   const hasChanges = draftInterval !== intervalDays || draftGrace !== graceDays;
   const beneficiaryFirstName = beneficiary?.name.split(' ')[0] ?? 'your beneficiary';
@@ -381,6 +407,8 @@ export function RecoverySettingsPage() {
 
         <VaultEncryptionControls />
 
+        <AccountEmailCard />
+
         {/* Card 4: Vault Ownership Wallet */}
         <article className="bg-surface border border-border rounded-card p-6 sm:p-card shadow-card flex flex-col gap-md">
           <div className="flex flex-wrap items-center justify-between gap-3">
@@ -472,11 +500,14 @@ export function RecoverySettingsPage() {
             {savedAddress && (
               <button
                 type="button"
-                disabled={isConnecting}
-                onClick={() => void disconnectWallet()}
+                disabled={isConnecting || disconnecting}
+                onClick={() => {
+                  setDisconnectError(null);
+                  setDisconnectDialogOpen(true);
+                }}
                 className="min-h-[44px] px-4 py-2 rounded-control border border-border bg-surface text-ink font-label text-label hover:bg-sunken transition-colors duration-state-change ease-state-change focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sage disabled:opacity-60"
               >
-                Disconnect
+                Disconnect wallet
               </button>
             )}
 
@@ -832,6 +863,33 @@ export function RecoverySettingsPage() {
           </button>
         </div>
       </div>
+
+      <ConfirmDialog
+        open={disconnectDialogOpen}
+        title="Disconnect wallet?"
+        description="Are you sure you want to disconnect your wallet from Aevum?"
+        details={
+          <>
+            {savedAddress && (
+              <p className="font-mono text-[12px] text-ink break-all">{savedAddress}</p>
+            )}
+            <p className="font-body text-caption text-ink-secondary text-pretty">
+              This clears the saved wallet link from your Aevum profile and vault record. You will need to sign a verification message again to reconnect for on-chain actions or inheritance linking. It does not delete your vault, assets, or beneficiaries, change on-chain registrations, or revoke permissions in your browser wallet extension.
+            </p>
+          </>
+        }
+        cancelLabel="Cancel"
+        confirmLabel="Disconnect wallet"
+        confirmingLabel="Disconnecting…"
+        tone="danger"
+        busy={disconnecting}
+        error={disconnectError}
+        onCancel={() => {
+          setDisconnectError(null);
+          setDisconnectDialogOpen(false);
+        }}
+        onConfirm={() => void handleConfirmDisconnect()}
+      />
     </AppShell>
   );
 }

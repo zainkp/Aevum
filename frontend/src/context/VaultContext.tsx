@@ -90,7 +90,7 @@ interface VaultContextValue {
     personalNote?: string;
     walletAddress?: string | null;
   }) => void;
-  removeBeneficiary: () => void;
+  removeBeneficiary: () => Promise<{ error: string | null }>;
   resendInvitation: () => void;
   recordBeneficiaryRegistration: (ownerId: string, vaultId: string, options?: { renewal?: boolean }) => void;
   recordCheckIn: () => void | Promise<void>;
@@ -165,6 +165,7 @@ function OwnerVaultProvider({ userId, children }: { userId: string | null; child
   const pendingVaultPromiseRef = useRef<Promise<string> | null>(null);
   const pendingAssetIdsRef = useRef<Map<string, Promise<string | null>>>(new Map());
   const pendingBeneficiarySaveRef = useRef<Promise<Beneficiary | null> | null>(null);
+  const removingBeneficiaryRef = useRef(false);
 
   beneficiaryRef.current = beneficiary;
   lastCheckInAtRef.current = lastCheckInAt;
@@ -189,6 +190,7 @@ function OwnerVaultProvider({ userId, children }: { userId: string | null; child
     contractAddressRef.current = null;
     pendingVaultPromiseRef.current = null;
     pendingBeneficiarySaveRef.current = null;
+    removingBeneficiaryRef.current = false;
     pendingAssetIdsRef.current.clear();
     setVaultId(null);
     setResolvedOwner(null);
@@ -950,13 +952,15 @@ function OwnerVaultProvider({ userId, children }: { userId: string | null; child
     }
   };
 
-  const removeBeneficiary = () => {
-    if (!beneficiary) return;
-    setBeneficiary(null);
-    setInvitationResent(false);
-    setAssets((prev) =>
-      prev.map((item) => ({ ...item, releaseSynced: false, releaseEnvelopeHash: undefined }))
-    );
+  const removeBeneficiary = async (): Promise<{ error: string | null }> => {
+    const currentBeneficiary = beneficiaryRef.current;
+    if (!currentBeneficiary) return { error: null };
+    if (removingBeneficiaryRef.current) {
+      return { error: 'Beneficiary removal is already in progress.' };
+    }
+
+    const ownerId = userIdRef.current;
+    const activeVaultId = vaultIdRef.current;
 
     const eventInput: CreateActivityEventInput = {
       title: 'Beneficiary removed',
@@ -965,24 +969,48 @@ function OwnerVaultProvider({ userId, children }: { userId: string | null; child
       iconName: 'users',
       tileTone: 'sunken',
     };
-    const tempEventId = appendOptimisticEvent(eventInput);
 
-    const ownerId = userIdRef.current;
-    if (ownerId && isSupabaseConfigured && vaultIdRef.current) {
-      const activeVaultId = vaultIdRef.current;
-      void (async () => {
-        try {
-          await deleteBeneficiary(activeVaultId, ownerId);
-          await persistEvent(activeVaultId, ownerId, tempEventId, eventInput);
-          if (userIdRef.current === ownerId) {
-            setError(null);
-          }
-        } catch (err) {
-          if (userIdRef.current === ownerId) {
-            setError(getErrorMessage(err, 'Unable to remove beneficiary from database.'));
-          }
+    removingBeneficiaryRef.current = true;
+    try {
+      if (ownerId && isSupabaseConfigured && pendingBeneficiarySaveRef.current) {
+        await pendingBeneficiarySaveRef.current;
+      }
+
+      if (ownerId && isSupabaseConfigured && vaultIdRef.current) {
+        const persistedVaultId = vaultIdRef.current;
+        await deleteBeneficiary(persistedVaultId, ownerId);
+        if (userIdRef.current !== ownerId || vaultIdRef.current !== persistedVaultId) {
+          return { error: null };
         }
-      })();
+
+        const tempEventId = appendOptimisticEvent(eventInput);
+        void persistEvent(persistedVaultId, ownerId, tempEventId, eventInput).catch(() => {
+          if (userIdRef.current === ownerId && vaultIdRef.current === persistedVaultId) {
+            setEvents((prev) => prev.filter((event) => event.id !== tempEventId));
+          }
+        });
+      } else {
+        appendOptimisticEvent(eventInput);
+      }
+
+      if (userIdRef.current === ownerId && (!isSupabaseConfigured || !ownerId || vaultIdRef.current === activeVaultId || pendingBeneficiarySaveRef.current === null)) {
+        setBeneficiary(null);
+        setInvitationResent(false);
+        setAssets((prev) =>
+          prev.map((item) => ({ ...item, releaseSynced: false, releaseEnvelopeHash: undefined }))
+        );
+        setError(null);
+      }
+
+      return { error: null };
+    } catch (err) {
+      const message = getErrorMessage(err, 'Unable to remove beneficiary from database.');
+      if (userIdRef.current === ownerId) {
+        setError(message);
+      }
+      return { error: message };
+    } finally {
+      removingBeneficiaryRef.current = false;
     }
   };
 

@@ -25,7 +25,7 @@ interface WalletContextValue {
   isConnecting: boolean;
   error: string | null;
   connectAndVerify: () => Promise<void>;
-  disconnectWallet: () => Promise<void>;
+  disconnectWallet: () => Promise<{ error: string | null }>;
   switchToLocalhost: () => Promise<void>;
   clearError: () => void;
 }
@@ -185,9 +185,11 @@ export function WalletProvider({ children }: { children: ReactNode }) {
     }
   };
 
-  const disconnectWallet = async () => {
+  const disconnectWallet = async (): Promise<{ error: string | null }> => {
     const activeUserId = userIdRef.current;
-    if (!activeUserId) return;
+    if (!activeUserId) {
+      return { error: 'You must be signed in to disconnect a wallet.' };
+    }
 
     setError(null);
     setIsConnecting(true);
@@ -200,10 +202,13 @@ export function WalletProvider({ children }: { children: ReactNode }) {
         setSavedAddress(null);
         setAddress(null);
       }
+      return { error: null };
     } catch (err) {
+      const message = getErrorMessage(err, 'Unable to disconnect wallet.');
       if (userIdRef.current === activeUserId) {
-        setError(getErrorMessage(err, 'Unable to disconnect wallet.'));
+        setError(message);
       }
+      return { error: message };
     } finally {
       if (userIdRef.current === activeUserId) {
         setIsConnecting(false);
