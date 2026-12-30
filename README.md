@@ -278,6 +278,6 @@ For code contributions, keep changes scoped, document configuration changes, and
 
 A repository-wide license file has not yet been supplied. Reuse permissions need an explicit license from the project owner.
 
----
+--- 
 
 Built by [Muhammed Zain K P](https://github.com/zainkp), [Hana Ibrahim Sheik](https://github.com/hanaibrahimmsheik) & Team as an academic mini-project.
